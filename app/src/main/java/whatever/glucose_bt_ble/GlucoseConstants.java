@@ -1,6 +1,6 @@
 package whatever.glucose_bt_ble;
 
-public interface GlucoseConstants {
+interface GlucoseConstants {
     String UUID_GLUCOSE_SERVICE = "00001808-0000-1000-8000-00805f9b34fb";
     String UUID_GLUCOSE_FEATURE_CHARACTERISTIC = "00002a51-0000-1000-8000-00805f9b34fb";
     String UUID_GLUCOSE_MEASUREMENT_CHARACTERISTIC = "00002a18-0000-1000-8000-00805f9b34fb";

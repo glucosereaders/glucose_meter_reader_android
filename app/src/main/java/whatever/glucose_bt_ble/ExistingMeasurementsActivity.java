@@ -31,7 +31,6 @@ public class ExistingMeasurementsActivity extends Activity {
         try (FileOutputStream fos = this.openFileOutput("test.txt", Context.MODE_PRIVATE)) {
             String jalla = "jalla";
             fos.write(jalla.getBytes());
-            fos.close();
             // Optional: inform the user
             // Toast.makeText(context, "File saved to internal storage", Toast.LENGTH_SHORT).show();
         } catch (IOException e) {
@@ -59,7 +58,7 @@ public class ExistingMeasurementsActivity extends Activity {
             if (inputStream != null ) {
                 InputStreamReader inputStreamReader = new InputStreamReader(inputStream);
                 BufferedReader bufferedReader = new BufferedReader(inputStreamReader);
-                String receiveString = "";
+                String receiveString;
                 StringBuilder stringBuilder = new StringBuilder();
 
                 while ( (receiveString = bufferedReader.readLine()) != null ) {
@@ -67,12 +66,12 @@ public class ExistingMeasurementsActivity extends Activity {
                 }
 
                 inputStream.close();
-                Log.d("ExistingMeasurementsActivity", "Read: " + stringBuilder.toString());
+                Log.d("ExistingMeasurementsActivity", "Read: " + stringBuilder);
             }
         } catch (FileNotFoundException e) {
-            Log.e("ExistingMeasurementsActivity", "File not found: " + e.toString());
+            Log.e("ExistingMeasurementsActivity", "File not found: " + e);
         } catch (IOException e) {
-            Log.e("ExistingMeasurementsActivity", "Can not read file: " + e.toString());
+            Log.e("ExistingMeasurementsActivity", "Can not read file: " + e);
         }
 
 

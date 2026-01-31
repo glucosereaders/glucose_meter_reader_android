@@ -3,9 +3,9 @@ package whatever.glucose_bt_ble;
 import java.util.List;
 
 public class GMDevice {
-    String id;
-    String name;
-    List<GMMeasurement> measurementList;
+    private final String id;
+    private final String name;
+    private final List<GMMeasurement> measurementList;
 
     public GMDevice(String id, String name, List<GMMeasurement> measurementList) {
         this.id = id;
@@ -17,11 +17,11 @@ public class GMDevice {
         return id;
     }
 
-    public void setId(String id) {
-        this.id = id;
-    }
-
     public String getName() {
         return name;
+    }
+
+    public List<GMMeasurement> getMeasurementList() {
+        return measurementList;
     }
 }

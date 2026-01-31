@@ -6,22 +6,20 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.Bundle;
-import android.os.StrictMode;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
-import android.widget.Toast;
 
-
+import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -36,9 +34,10 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_ENABLE_BT = 1;
     private static final int REQUEST_ACCESS_FINE_LOCATION = 2;
-    public static final int REQUEST_ENABLE_LOCATION = 3;
+    private static final int REQUEST_ENABLE_LOCATION = 3;
 
     private static final String MEASUREMENTS_FILENAME = "measurements.json";
+
     private static BluetoothAdapter bluetoothAdapter;
     private static BluetoothLeScanner bluetoothLeScanner;
 
@@ -66,12 +65,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        Log.d("MainActivity", "onCreate called");
+//        Log.d("MainActivity", "onCreate called");
 
-        StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder(StrictMode.getVmPolicy())
-                .detectLeakedClosableObjects()
-                .penaltyLog()
-                .build());
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         setContentView(R.layout.startup);
 
@@ -81,7 +77,7 @@ public class MainActivity extends Activity {
     }
 
     private void initAndCheck() {
-        Log.d("MainActivity", "initAndCheck called");
+//        Log.d("MainActivity", "initAndCheck called");
         hasBluetoothLeFeature = hasBluetoothLeFeature();
         isBluetoothManagerAvailable = isBluetoothManagerAvailable();
         isBluetoothAdaptorAvailable = isBluetoothAdaptorAvailable();
@@ -93,47 +89,8 @@ public class MainActivity extends Activity {
     }
 
 
-    @Override
-    protected void onStart() {
-        super.onStart();
-        Log.d("MainActivity", "onStart called");
-    }
-
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        Log.d("MainActivity", "onResume called");
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        Log.d("MainActivity", "onPause called");
-    }
-
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        Log.d("MainActivity", "onStop called");
-    }
-
-    @Override
-    protected void onRestart() {
-        super.onRestart();
-        Log.d("MainActivity", "onRestart called");
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        Log.d("MainActivity", "onDestroy called");
-    }
-
-
     private void setupStartButton() {
-        Log.d("MainActivity", "setupStartButton called");
+        //Log.d("MainActivity", "setupStartButton called");
 
         Button start_button = findViewById(R.id.start_button);
 
@@ -147,23 +104,71 @@ public class MainActivity extends Activity {
         });
     }
 
+
+
+    private void setupMain() {
+
+        setContentView(R.layout.activity_main);
+
+        if (canScanDevices) {
+            setupScanButton();
+        } else {
+            disableScanButton();
+        }
+
+        if (hasExistingMeasurements) {
+            setupReadButton();
+        } else {
+            disableReadButton();
+        }
+
+        // TODO: improve
+        TextView statusText = findViewById(R.id.status_text);
+        String status = getStatus();
+        statusText.setText(status);
+    }
+
+    private void setupScanButton() {
+        Button scan_button = findViewById(R.id.scan_button);
+
+        scan_button.setOnClickListener(v -> {
+            Intent intent = new Intent(MainActivity.this, ScanningActivity.class);
+            startActivity(intent);
+        });
+    }
+
     private void setupReadButton() {
-        Log.d("MainActivity", "setupReadButton called");
+        //Log.d("MainActivity", "setupReadButton called");
 
         Button read_button = findViewById(R.id.read_button);
 
         read_button.setOnClickListener(v -> {
-            Toast.makeText(MainActivity.this, "Read button was pressed!", Toast.LENGTH_LONG).show();
             Intent intent = new Intent(MainActivity.this, ExistingMeasurementsActivity.class);
             startActivity(intent);
         });
     }
 
+    private void disableReadButton() {
+        Button read_button = findViewById(R.id.read_button);
+        if (read_button != null) {
+            read_button.setVisibility(View.GONE);
+        }
+    }
+
+    private void disableScanButton() {
+        Button scan_button = findViewById(R.id.scan_button);
+        if (scan_button != null) {
+            scan_button.setVisibility(View.GONE);
+        }
+    }
+
+
 
     private boolean isBluetoothAdaptorAvailable() {
-        Log.d("MainActivity", "isBluetoothAdaptorAvailable called");
+        //Log.d("MainActivity", "isBluetoothAdaptorAvailable called");
 
         final BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+
         if (bluetoothManager == null) {
             Log.d("MainActivity", "BluetoothManager not available");
             return false;
@@ -177,35 +182,37 @@ public class MainActivity extends Activity {
         }
 
         Log.d("MainActivity", "BluetoothAdapter available");
-
         return true;
     }
 
     private boolean hasBluetoothLeFeature() {
-        Log.d("MainActivity", "hasBluetoothLeFeature called");
+        //Log.d("MainActivity", "hasBluetoothLeFeature called");
 
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
-            Log.d("MainActivity", "Bleutooth LE feature not available");
+            Log.d("MainActivity", "Bluetooth LE feature not available");
             return false;
         }
-        Log.d("MainActivity", "Bleutooth LE feature available");
+
+        Log.d("MainActivity", "Bluetooth LE feature available");
         return true;
     }
 
     private boolean isBluetoothManagerAvailable() {
-        Log.d("MainActivity", "isBluetoothManagerAvailable called");
+        //Log.d("MainActivity", "isBluetoothManagerAvailable called");
 
         final BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+
         if (bluetoothManager == null) {
             Log.d("MainActivity", "BluetoothManager not available");
             return false;
         }
+
         Log.d("MainActivity", "BluetoothManager available");
         return true;
     }
 
     private boolean isBluetoothAdaptorEnabled() {
-        Log.d("MainActivity", "isBluetoothAdaptorEnabled called");
+        //Log.d("MainActivity", "isBluetoothAdaptorEnabled called");
 
         if (bluetoothAdapter == null) {
             Log.d("MainActivity", "BluetoothAdapter not available");
@@ -213,22 +220,11 @@ public class MainActivity extends Activity {
         }
 
         Log.d("MainActivity", "BluetoothAdapter " + (bluetoothAdapter.isEnabled() ? "" : "not ") + "enabled");
-
         return bluetoothAdapter.isEnabled();
     }
 
-    private void requestEnableBluetooth() {
-        Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
-        startActivityForResult(intent, REQUEST_ENABLE_BT);
-    }
-
-    private void requestEnableLocation() {
-        Intent intent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-        startActivityForResult(intent, REQUEST_ENABLE_LOCATION);
-    }
-
     private boolean isBluetoothLeScannerAvailable() {
-        Log.d("MainActivity", "isBluetoothLeScannerAvailable called");
+        //Log.d("MainActivity", "isBluetoothLeScannerAvailable called");
 
         bluetoothLeScanner = bluetoothAdapter.getBluetoothLeScanner();
 
@@ -236,12 +232,38 @@ public class MainActivity extends Activity {
             Log.d("MainActivity", "Bluetooth LE scanner not available");
             return false;
         }
+
         Log.d("MainActivity", "Bluetooth LE scanner available");
         return true;
     }
 
+
+    private boolean isLocationEnabled() {
+        //Log.d("MainActivity", "isLocationEnabled called");
+
+        LocationManager locationManager = (LocationManager) this.getSystemService(Context.LOCATION_SERVICE);
+        boolean gps_enabled = false;
+        boolean network_enabled = false;
+
+        try {
+            gps_enabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        } catch (Exception ignored) {
+        }
+
+        try {
+            network_enabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Exception ignored) {
+        }
+
+        boolean enabled = gps_enabled || network_enabled;
+
+        Log.d("MainActivity", "Location " + (enabled ? "" : "not ") + "enabled");
+
+        return enabled;
+    }
+
     private void checkPermissions() {
-        Log.d("MainActivity", "checkPermissions called");
+        //Log.d("MainActivity", "checkPermissions called");
 
         if (!isBluetoothAdaptorEnabled) {
             // request bluetooth turned on
@@ -266,6 +288,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void requestEnableBluetooth() {
+        Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
+        startActivityForResult(intent, REQUEST_ENABLE_BT);
+    }
+
+    private void requestEnableLocation() {
+        Intent intent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+        startActivityForResult(intent, REQUEST_ENABLE_LOCATION);
+    }
+
     private void requestFineLocationPermission() {
         ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_ACCESS_FINE_LOCATION);
     }
@@ -276,11 +308,12 @@ public class MainActivity extends Activity {
     }
 
 
+    // TODO: handle errors gracefully
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
-        Log.d("MainActivity", "onActivityResult called");
+        //Log.d("MainActivity", "onActivityResult called");
 
         if (requestCode == REQUEST_ENABLE_BT) {
             if (resultCode == Activity.RESULT_OK) {
@@ -293,12 +326,13 @@ public class MainActivity extends Activity {
                 canScanDevices = false;
                 setupMain();
             } else {
-                // TODO: finish() ?
-                Log.e("MainActivity", "Enable Bluetooth result: " + resultCode);
+                Log.e("MainActivity", "Error: Enable Bluetooth result: " + resultCode);
+                finish();
             }
         } else if (requestCode == REQUEST_ENABLE_LOCATION) {
-            Log.d("MainActivity", "Enable request location returned. Location enabled: " + isLocationEnabled());
+            //Log.d("MainActivity", "Enable request location returned. Location enabled: " + isLocationEnabled());
             isLocationEnabled = isLocationEnabled();
+
             if (isLocationEnabled) {
                 Log.d("MainActivity", "Enable Location result: OK");
                 checkPermissions();
@@ -307,30 +341,30 @@ public class MainActivity extends Activity {
                 canScanDevices = false;
                 setupMain();
             }
-
         } else {
-            Log.e("MainActivity", "Unknown request code received: " + requestCode);
+            Log.e("MainActivity", "Error: Unknown request code received: " + requestCode);
             finish();
         }
     }
 
+    // TODO: handle errors gracefully
     @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        Log.d("MainActivity", "onRequestPermissionsResult called");
+        //Log.d("MainActivity", "onRequestPermissionsResult called");
 
         if (requestCode == REQUEST_ACCESS_FINE_LOCATION) {
 
             if (permissions.length != 1) {
-                Log.e("MainActivity", "Unexpected # of permissions: " + permissions.length);
-                Toast.makeText(this, "Unexpected # of permissions: " + permissions.length, Toast.LENGTH_LONG).show();
+                Log.e("MainActivity", "Error: Unexpected # of permissions: " + permissions.length);
+//                Toast.makeText(this, "Unexpected # of permissions: " + permissions.length, Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
 
             if (!permissions[0].equals(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                Log.e("MainActivity", "Unexpected permission: " + permissions[0]);
-                Toast.makeText(this, "Unexpected permission: " + permissions[0], Toast.LENGTH_LONG).show();
+                Log.e("MainActivity", "Error: Unexpected permission: " + permissions[0]);
+//                Toast.makeText(this, "Unexpected permission: " + permissions[0], Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
@@ -346,39 +380,23 @@ public class MainActivity extends Activity {
             setupMain();
 
         } else {
-            Log.e("MainActivity", "Unexpected request code: " + requestCode);
-            Toast.makeText(this, "Unexpected request code: " + requestCode, Toast.LENGTH_LONG).show();
+            Log.e("MainActivity", "Error: Unexpected request code: " + requestCode);
+  //          Toast.makeText(this, "Unexpected request code: " + requestCode, Toast.LENGTH_LONG).show();
             finish();
         }
     }
 
-    private void setupMain() {
-        setContentView(R.layout.activity_main);
-        if (canScanDevices) {
-            setupScanButton();
-        } else {
-            disableScanButton();
-        }
-        if (hasExistingMeasurements) {
-            setupReadButton();
-        } else {
-            disableReadButton();
-        }
 
-        TextView statusText = findViewById(R.id.status_text);
-        String status = getStatus();
-        statusText.setText(status);
-
-
-    }
-
-
+    // TODO: improve
     private String getStatus() {
+
         String newline = "\n";
+
         StringBuilder statusStringBuilder = new StringBuilder();
         statusStringBuilder.append("Can read BLE devices: ");
         statusStringBuilder.append(canScanDevices);
         statusStringBuilder.append(newline);
+
         if (!canScanDevices) {
             statusStringBuilder.append("Bluetooth LE feature supported: ");
             statusStringBuilder.append(hasBluetoothLeFeature);
@@ -406,33 +424,10 @@ public class MainActivity extends Activity {
         return statusStringBuilder.toString();
     }
 
-    private void disableReadButton() {
-        Button read_button = findViewById(R.id.read_button);
-        if (read_button != null) {
-            read_button.setVisibility(View.GONE);
-        }
-    }
-
-    private void disableScanButton() {
-        Button scan_button = findViewById(R.id.scan_button);
-        if (scan_button != null) {
-            scan_button.setVisibility(View.GONE);
-        }
-    }
-
-    private void setupScanButton() {
-        Button scan_button = findViewById(R.id.scan_button);
-
-        scan_button.setOnClickListener(v -> {
-            Intent intent = new Intent(MainActivity.this, ScanningActivity.class);
-            startActivity(intent);
-        });
-    }
-
 
     private boolean hasExistingMeasurements() {
 
-        Log.d("MainActivity", "hasExistingMeasurements called");
+        //Log.d("MainActivity", "hasExistingMeasurements called");
 
         Path path = Paths.get(this.getFilesDir() + "/" + MEASUREMENTS_FILENAME);
 
@@ -444,11 +439,14 @@ public class MainActivity extends Activity {
         try (Reader reader = Files.newBufferedReader(path)) {
             Gson gson = new GsonBuilder().setPrettyPrinting().create();
             GMDeviceMeasurements measurements = gson.fromJson(reader, GMDeviceMeasurements.class);
-            if (measurements == null || measurements.getDeviceList() == null || measurements.getDeviceList().size() == 0) {
+
+            if (measurements == null || measurements.getDeviceList() == null || measurements.getDeviceList().isEmpty()) {
                 return false;
             }
+
             Log.d("MainActivity", "Existing measurements found. Read devices: " + measurements.getDeviceList().size());
         } catch (IOException e) {
+            // TODO: handle exception robustly
             Log.e("MainActivity", "Failed to read from file", e);
             return false;
         }
@@ -456,28 +454,7 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private boolean isLocationEnabled() {
-        Log.d("MainActivity", "isLocationEnabled called");
 
-        LocationManager locationManager = (LocationManager) this.getSystemService(Context.LOCATION_SERVICE);
-        boolean gps_enabled = false;
-        boolean network_enabled = false;
 
-        try {
-            gps_enabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
-        } catch (Exception ex) {
-        }
-
-        try {
-            network_enabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
-        } catch (Exception ex) {
-        }
-
-        boolean enabled = gps_enabled || network_enabled;
-
-        Log.d("MainActivity", "Location " + (enabled ? "" : "not ") + "enabled");
-
-        return enabled;
-    }
 
 }

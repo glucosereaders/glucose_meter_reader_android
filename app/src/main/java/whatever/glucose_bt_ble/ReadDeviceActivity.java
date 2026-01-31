@@ -22,31 +22,51 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
-
+import android.widget.TextView;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ReadDeviceActivity extends Activity {
 
 
+    private static final long DEVICE_MESSAGE_DELAY = 500;
     private BluetoothDevice device;
 
-    private ConcurrentLinkedQueue<Runnable> commandQueue = new ConcurrentLinkedQueue<>();
-    private boolean isCommandBusy = false;
+    private final ConcurrentLinkedQueue<Runnable> commandQueue = new ConcurrentLinkedQueue<>();
+    private final AtomicBoolean isCommandBusy = new AtomicBoolean(false);
 
     private BluetoothGatt gatt = null;
     private BluetoothGattCharacteristic glucoseCharacteristic = null;
+
+    private BluetoothGattCharacteristic glucoseFeatureCharacteristic = null;
+
     private BluetoothGattCharacteristic glucoseMeasurementCharacteristic = null;
     private BluetoothGattCharacteristic glucoseMeasurementContextCharacteristic = null;
     private BluetoothGattCharacteristic recordAccessControlPointCharacteristic = null;
     private int numberOfRecordsStored = 0;
-    private boolean readingRecords = false;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private DeviceMeasurement firstRecord = null;
+    private DeviceMeasurement lastRecord = null;
+    private final List<DeviceMeasurement> allRecords = new ArrayList<>();
+
+    private boolean requestedNumberOfRecords = false;
+    private boolean requestedFirstRecord = false;
+    private boolean requestedLastRecord = false;
+    private boolean requestedAllRecords = false;
+
 
 
     @Override
@@ -58,14 +78,6 @@ public class ReadDeviceActivity extends Activity {
         setContentView(R.layout.read_device_activity);
 
         device = getIntent().getParcelableExtra("selected_device");
-
-
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        Log.d("ReadDeviceActivity", "onStart called");
     }
 
 
@@ -94,44 +106,74 @@ public class ReadDeviceActivity extends Activity {
 
     }
 
-    private void readCharacteristics() {
-        enqueueCommand(connectGattRunnable);
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        Log.d("ReadDeviceActivity", "onDestroy called");
+
+        try {
+            unregisterReceiver(bondStateReceiver);
+        } catch (Exception e) {
+            // Handle if receiver wasn't registered
+        }
+
+        if (gatt != null) {
+            gatt.disconnect();
+            gatt.close();
+            gatt = null;
+        }
+
+        commandQueue.clear();
+        isCommandBusy.set(false);
     }
 
+    private void readCharacteristics() {
+        Log.d("ReadDeviceActivity", "readCharacteristics called");
 
+        handler.post(() -> {
+            enqueueCommand(connectGattRunnable);
+        });
+    }
 
 
     private void enqueueCommand(Runnable command) {
         Log.d("ReadDeviceActivity", "enqueueCommand");
+        Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
         Log.d("ReadDeviceActivity", "isCommandBusy: " + isCommandBusy);
 
         commandQueue.add(command);
-        if (!isCommandBusy) {
-            nextCommand();
+        if (!isCommandBusy.get()) {
+            handler.post(this::nextCommand);
         }
     }
 
     private void nextCommand() {
         Log.d("ReadDeviceActivity", "nextCommand");
+        Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
         Log.d("ReadDeviceActivity", "isCommandBusy: " + isCommandBusy);
-        if (isCommandBusy) return;
+        if (isCommandBusy.get()) return;
 
         Runnable command = commandQueue.poll();
         if (command != null) {
-            isCommandBusy = true;
-            command.run();
+            handler.post(() -> {
+                isCommandBusy.set(true);
+                command.run();
+            });
         }
     }
 
     private void resetQueue() {
-        commandQueue.clear();
+        Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
+        handler.post(() -> {
+            commandQueue.clear();
+        });
     }
 
 
     private void checkDevice(BluetoothDevice device) {
 
         Log.d("ReadDeviceActivity", "checkDevice called");
-
+        Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
         Log.d("ReadDeviceActivity", "Device: " + device.getAddress() + " : " + device.getName());
 
         // device.connectGatt(this, false, gattCallback);
@@ -180,20 +222,14 @@ public class ReadDeviceActivity extends Activity {
 
         Log.d("ReadDeviceActivity", "Bond state: " + bondStateName);
 
-        // ParcelUuid[] uuids = device.getUuids();
-
-
-        // BluetoothGatt bluetoothGatt = device.connectGatt(ReadDeviceActivity.this, false, gattCallback);
-
-
     }
-
 
 
     private final BroadcastReceiver bondStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             Log.d("ReadDeviceActivity", "onReceive called");
+            Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
 
             final String action = intent.getAction();
 
@@ -236,30 +272,46 @@ public class ReadDeviceActivity extends Activity {
 
     private class CheckCharacteristicsDeviceBluetoothGattCallback extends BluetoothGattCallback {
 
-        private ReadDeviceActivity caller;
-
-        public CheckCharacteristicsDeviceBluetoothGattCallback(ReadDeviceActivity caller) {
-            this.caller = caller;
-        }
-
         @Override
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onConnectionStateChange called. status = " + status + ", newState = " + newState);
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "device = " + gatt.getDevice().getName());
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                gatt.requestMtu(517);
                 // successfully connected to the GATT Server
-                isCommandBusy = false;
-                enqueueCommand(discoverServicesRunnable);
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                    enqueueCommand(discoverServicesRunnable);
+                });
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                // TODO: handle gracefully
                 if (status == 133) {
+
                     Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "GATT error");
+                    fail();
                 }
                 // disconnected from the GATT Server
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "disconnected state: " + newState);
-                isCommandBusy = false;
-                enqueueCommand(closeGATTRunnable);
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                    enqueueCommand(closeGATTRunnable);
+                });
+
             } else {
                 Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "unknown state: " + newState);
+            }
+        }
+
+        @Override
+        public void onMtuChanged(BluetoothGatt gatt, int mtu, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "MTU changed to: " + mtu);
+                // Store this 'mtu' value and use it for subsequent data transfers (e.g., determining max payload size for write operations)
+                // You might typically proceed to discover services here:
+                // gatt.discoverServices();
+            } else {
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "MTU change request failed with status: " + status);
             }
         }
 
@@ -267,6 +319,8 @@ public class ReadDeviceActivity extends Activity {
         public void onServicesDiscovered(BluetoothGatt gatt, int status) {
             super.onServicesDiscovered(gatt, status);
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onServicesDiscovered called");
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
+
             List<BluetoothGattService> services = gatt.getServices();
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Services discovered: " + services.size());
             services.forEach(s -> Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Service found: " + s.getUuid()));
@@ -280,11 +334,19 @@ public class ReadDeviceActivity extends Activity {
             if (foundGlucoseService) {
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Found Glucose service");
 
+                if (glucoseService == null) {
+                    Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "Glucose service has no characteristics");
+                    handler.post(() -> {
+                        enqueueCommand(disconnectGATTRunnable);
+                        enqueueCommand(closeGATTRunnable);
+                    });
+                    return;
+                }
                 glucoseService.getCharacteristics().forEach(c -> Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Characteristic: " + c.getUuid().toString()));
 
                 for (BluetoothGattCharacteristic characteristic : glucoseService.getCharacteristics()) {
                     if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_FEATURE_CHARACTERISTIC)) {
-                        glucoseCharacteristic = characteristic;
+                        glucoseFeatureCharacteristic = characteristic;
                     } else if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_MEASUREMENT_CHARACTERISTIC)) {
                         glucoseMeasurementCharacteristic = characteristic;
                     } else if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_MEASUREMENT_CONTEXT_CHARACTERISTIC)) {
@@ -296,17 +358,23 @@ public class ReadDeviceActivity extends Activity {
                     }
                 }
 
-                if (glucoseCharacteristic == null || glucoseMeasurementCharacteristic == null || glucoseMeasurementContextCharacteristic == null || recordAccessControlPointCharacteristic == null) {
-                    Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "Required characteristic not found");
+                if (glucoseMeasurementCharacteristic == null || recordAccessControlPointCharacteristic == null || glucoseFeatureCharacteristic == null) {
+                    Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "Required characteristics not found");
                 } else {
-                    isCommandBusy = false;
-                    enqueueCommand(indicateRACPRunnable);
-                    enqueueCommand(notifyMeasurementRunnable);
-                    enqueueCommand(notifyMeasurementContextRunnable);
-                    enqueueCommand(requestNumberOfRecordsRunnable);
-                    enqueueCommand(requestLastRecordRunnable);
-                    enqueueCommand(disconnectGATTRunnable);
-                    enqueueCommand(closeGATTRunnable);
+                    handler.post(() -> {
+                        enqueueCommand(readGlucoseFeatureRunnable);
+                        enqueueCommand(indicateRACPRunnable);
+                        enqueueCommand(notifyMeasurementRunnable);
+                        if (glucoseMeasurementContextCharacteristic != null) {
+                            enqueueCommand(notifyMeasurementContextRunnable);
+                        }
+                        enqueueCommand(requestNumberOfRecordsRunnable);
+                        enqueueCommand(requestFirstRecordRunnable);
+                        enqueueCommand(requestLastRecordRunnable);
+                        enqueueCommand(requestAllRecordsRunnable);
+                        isCommandBusy.set(false);
+                        nextCommand();
+                    });
                 }
             }
         }
@@ -314,13 +382,20 @@ public class ReadDeviceActivity extends Activity {
         @Override
         public void onDescriptorWrite(BluetoothGatt gatt, BluetoothGattDescriptor descriptor, int status) {
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onDescriptorWrite called");
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
 
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onDescriptorWrite success");
-                isCommandBusy = false;
-                nextCommand();
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                    nextCommand();
+                });
             } else {
-                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onDescriptorWrite fail");
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onDescriptorWrite fail");
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                });
+                fail();
             }
         }
 
@@ -329,79 +404,177 @@ public class ReadDeviceActivity extends Activity {
             super.onCharacteristicWrite(gatt, characteristic, status);
 
             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicWrite called");
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
+
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                // Write operation failed, handle the error based on the status code
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicWrite - Write failed. Characteristic: " + characteristic.getUuid() + ", Status: " + status);
+                fail();
+            }
+
+        }
+
+
+        @Override
+        public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, int status) {
+            super.onCharacteristicRead(gatt, characteristic, status);
+
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicRead called");
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
 
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                // Write operation successful
-                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicWrite - Write success");
-                // You can now proceed with the next GATT operation if needed (e.g., send the next chunk of data)
-                //isCommandBusy = false;
-                //nextCommand();
+                byte[] value = characteristic.getValue();
+                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicRead values: " + Arrays.toString(value));
+                processGlucoseFeatures(value);
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                    nextCommand();
+                });
             } else {
-                // Write operation failed, handle the error based on the status code
-                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicWrite - Write success");
+                // Handle the error (e.g., log the status code)
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicRead - Write failed. Characteristic: " + characteristic.getUuid() + ", Status: " + status);
+                fail();
             }
         }
 
         @Override
         public void onCharacteristicChanged(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
             super.onCharacteristicChanged(gatt, characteristic);
-            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged called");
+
+            byte[] values = characteristic.getValue();
+
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged called. characteristic: " + characteristic.getUuid().toString() + ", values: " + Arrays.toString(values));
+            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
 
             if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_RECORD_ACCESS_CONTROL_POINT_CHARACTERISTIC)) {
-                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID");
-                byte[] values = characteristic.getValue();
-                if (values[0] == GlucoseConstants.OP_CODE_NUMBER_OF_STORED_RECORDS_RESPONSE && values[1] == 0) {
-                    numberOfRecordsStored = values[2] + (values[3] << 8);
-                    Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - records: " + numberOfRecordsStored);
-                    isCommandBusy = false;
-                    nextCommand();
-                    return;
+                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPoint characteristic");
+
+                if (requestedNumberOfRecords) {
+                    if (values.length != 4) {
+                        Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - invalid number of bytes: " + values.length);
+                        fail();
+                    }
+                    if (values[0] == GlucoseConstants.OP_CODE_NUMBER_OF_STORED_RECORDS_RESPONSE && values[1] == 0) {
+                        numberOfRecordsStored = values[2] + (values[3] << 8);
+                        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - # records: " + numberOfRecordsStored);
+                        requestedNumberOfRecords = false;
+                        handler.post(() -> {
+                            isCommandBusy.set(false);
+                            nextCommand();
+                        });
+                    } else {
+                        Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - invalid op code or operator. Expected [5,0]: values: " + Arrays.toString(characteristic.getValue()));
+                        fail();
+                    }
+
                 } else if (values[0] == GlucoseConstants.OP_CODE_REQUEST_RESPONSE_CODE && values[1] == 0) {
                     // Read all records success
-                    if (readingRecords && values[2] == 1 && values[3] == 1) {
-                        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - read all records: success");
-                        readingRecords = false;
-                        isCommandBusy = false;
-                        nextCommand();
+                    if (values[2] == 1 && values[3] == 1) {
+                        if (requestedAllRecords) {
+                            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - read all records: success");
+                            requestedAllRecords = false;
+                            handler.post(() -> {
+                                setText();
+                                enqueueCommand(disconnectGATTRunnable);
+                                enqueueCommand(closeGATTRunnable);
+                                isCommandBusy.set(false);
+                                nextCommand();
+                            });
+                        } else if (requestedFirstRecord) {
+                            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - read first record: success");
+                            requestedFirstRecord = false;
+                            handler.post(() -> {
+                                isCommandBusy.set(false);
+                                nextCommand();
+                            });
+                        } else if (requestedLastRecord) {
+                            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - read last record: success");
+                            requestedLastRecord = false;
+                            handler.post(() -> {
+                                isCommandBusy.set(false);
+                                nextCommand();
+                            });
+                        }
                     } else {
-                        Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - error: " + Arrays.toString(characteristic.getValue()));                        resetQueue();
-                        isCommandBusy = false;
-                        enqueueCommand(closeGATTRunnable);
+                        Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - error: " + Arrays.toString(characteristic.getValue()));
+                        handler.post(() -> {
+                            resetQueue();
+                            isCommandBusy.set(false);
+                            enqueueCommand(closeGATTRunnable);
+                        });
                     }
-                    return;
                 } else {
                     Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - error: " + Arrays.toString(characteristic.getValue()));
-                    resetQueue();
-                    isCommandBusy = false;
-                    enqueueCommand(closeGATTRunnable);
-                    return;
+                    handler.post(() -> {
+                        resetQueue();
+                        isCommandBusy.set(false);
+                        enqueueCommand(closeGATTRunnable);
+                    });
                 }
             } else if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_MEASUREMENT_CHARACTERISTIC)) {
-                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurementCharacteristicUUID");
-                if (readingRecords) {
-                    parseRecord(characteristic.getValue());
-                    return;
+                Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurement characteristic");
+                if (requestedAllRecords) {
+                    allRecords.add(parseRecord(characteristic.getValue()));
+                } else if (requestedFirstRecord) {
+                    firstRecord = parseRecord(characteristic.getValue());
+                } else if (requestedLastRecord) {
+                    lastRecord = parseRecord(characteristic.getValue());
                 } else {
-                    Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurementCharacteristicUUID - error: " + Arrays.toString(characteristic.getValue()));
+                    Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurement characteristic - error: " + Arrays.toString(characteristic.getValue()));
+                    fail();
                 }
             } else if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_MEASUREMENT_CONTEXT_CHARACTERISTIC)) {
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurementContextCharacteristicUUID");
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged: value = " + Arrays.toString(characteristic.getValue()));
-                return;
+            } else {
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged called with unknown UUID");
+                Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged: uuid: " + characteristic.getUuid().toString() + ", value = " + Arrays.toString(characteristic.getValue()));
+                handler.post(() -> {
+                    isCommandBusy.set(false);
+                    enqueueCommand(closeGATTRunnable);
+                });
             }
-
-            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged called");
-            Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged: value = " + Arrays.toString(characteristic.getValue()));
-            isCommandBusy = false;
-            nextCommand();
         }
     }
 
-    private void parseRecord(byte[] data) {
+    private void processGlucoseFeatures(byte[] value) {
+        int lo = value[0] & 0xFF;
+        int hi = value[1] & 0xFF;
+
+        boolean lowBatteryDetectionDuringMeasurement  = (lo & 1) == 1;
+        boolean sensorMalfunctionDetection  = (lo & 2) == 2;
+        boolean sensorSampleSize = (lo & 4) == 4;
+        boolean sensorStripInsertionErrorDetection = (lo & 8) == 8;
+        boolean sensorStripTypeErrorDetection = (lo & 16) == 16;
+        boolean sensorResultHighLowDetection = (lo & 32) == 32;
+        boolean sensorTemperatureHighLowDetection = (lo & 64) == 64;
+        boolean sensorReadInterruptDetection = (lo & 128) == 128;
+
+        boolean generalDeviceFault = (hi & 1) == 1;
+        boolean timeFault = (hi & 2) == 2;
+        boolean multipleBond = (hi & 4) == 4;
+
+        Log.d("ReadDeviceActivity", "processGlucoseFeatures called - lowBatteryDetectionDuringMeasurement: " + lowBatteryDetectionDuringMeasurement + ", sensorMalfunctionDetection: " + sensorMalfunctionDetection + ", sensorSampleSize: " + sensorSampleSize + ", sensorStripInsertionErrorDetection: " + sensorStripInsertionErrorDetection + ", sensorStripTypeErrorDetection: " + sensorStripTypeErrorDetection + ", sensorResultHighLowDetection: " + sensorResultHighLowDetection + ", sensorTemperatureHighLowDetection: " + sensorTemperatureHighLowDetection + ", sensorReadInterruptDetection: " + sensorReadInterruptDetection + ", generalDeviceFault: " + generalDeviceFault + ", timeFault: " + timeFault + ", multipleBond: " + multipleBond);
+    }
+
+    private void fail() {
+        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "fail called");
+        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "Thread: " + Thread.currentThread().getName());
+
+        finish();
+    }
+
+    private DeviceMeasurement parseRecord(byte[] data) {
         int flags = data[0] & 0xFF;
+
         boolean timeOffsetFieldPresent = (flags & 1) == 1;
+        boolean glucoseConcentrationAndTypeSampleLocationPresent = (flags & 2) == 2;
+        boolean glucoseConcentrationInUnitsOfMolPerL = (flags & 4) == 4;
+        boolean sensorStatusAnnunciationIncluded = (flags & 8) == 8;
+        boolean includesContextualInformation = (flags & 16) == 16;
+
         int seqNo = (data[1] & 0xFF) | ((data[2] & 0xFF) << 8);
-        int year = (data[3] & 0xFF) | ((data[4]  & 0xFF) << 8);
+        int year = (data[3] & 0xFF) | ((data[4] & 0xFF) << 8);
         int month = data[5] & 0xFF;
         int day = data[6] & 0xFF;
         int hour = data[7] & 0xFF;
@@ -410,18 +583,21 @@ public class ReadDeviceActivity extends Activity {
 
         LocalDateTime timestamp = LocalDateTime.of(year, month, day, hour, minute, second);
 
-        if (timeOffsetFieldPresent)
-        {
+        if (timeOffsetFieldPresent) {
             var timeOffset = (data[10] & 0xFF) | ((data[11] & 0xFF) << 8);
             timestamp = timestamp.plusMinutes(timeOffset);
         }
 
-        float glucoseConcentration = timeOffsetFieldPresent ? convertMedFloat16(data[13], data[12]) : convertMedFloat16(data[11], data[10]);
+        float glucoseConcentration = timeOffsetFieldPresent ? convertMedFloat16(data[13], data[12], glucoseConcentrationInUnitsOfMolPerL) : convertMedFloat16(data[11], data[10], glucoseConcentrationInUnitsOfMolPerL);
 
-        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "flags: " + flags + ", timeOffsetFieldPresent: " + timeOffsetFieldPresent + ", seqNo: " + seqNo + ", date/time: " + timestamp.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) + ", value: " + glucoseConcentration);
+        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "flags: " + flags + ", seqNo: " + seqNo + ", date/time: " + timestamp.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) + ", value: " + glucoseConcentration);
+        Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "flags: timeOffsetFieldPresent = " + timeOffsetFieldPresent + ", glucoseConcentrationAndTypeSampleLocationPresent = " + glucoseConcentrationAndTypeSampleLocationPresent + ", glucoseConcentrationInUnitsOfMolPerL = " + glucoseConcentrationInUnitsOfMolPerL + ", sensorStatusAnnunciationIncluded = " + sensorStatusAnnunciationIncluded + ", includesContextualInformation = " + includesContextualInformation);
+
+        return new DeviceMeasurement(seqNo, timestamp, glucoseConcentration, includesContextualInformation);
     }
 
-    private static float convertMedFloat16(byte hi, byte lo) {
+
+    private static float convertMedFloat16(byte hi, byte lo, boolean glucoseConcentrationInUnitsOfMolPerL) {
         // Get exponent from hi byte - first 4 bits, handling sign in conversion
         int exp = (hi & 0xFF) >>> 4;
         if ((exp & 0x8) != 0) {
@@ -430,117 +606,227 @@ public class ReadDeviceActivity extends Activity {
 
         // Get mantissa from lo + hi 4 bits
         int mantissa = (lo & 0xFF) | ((hi & 0x0F) << 8);
+        if ((mantissa & 0x0800) != 0) {
+            // check if 12th bit is 1
+            // mantissa is negative, sign extend
+            Log.d("convertMedFloat16", "mantissa is negative");
+            mantissa |= 0xFFFFF000;
+        }
 
-        // Convert to float, adjusting exponent, assumes value is in mol/L - converting to mmol/L
-        return (float)(mantissa * Math.pow(10, exp + 3));
+        if (glucoseConcentrationInUnitsOfMolPerL) {
+            // Convert to float, adjusting exponent, base value is in mol/L - converting to mmol/L
+            return (float) (mantissa * Math.pow(10, exp + 3));
+        } else {
+            // Convert to float, adjusting exponent, base value is in kg/L - converting to mmol/L
+            return (float) (mantissa * Math.pow(10, exp) * 5550);
+        }
     }
 
 
-    Runnable connectGattRunnable = () -> {
+    final Runnable connectGattRunnable = () -> {
         Log.d("connectGattRunnable", "run called");
+        Log.d("connectGattRunnable", "Thread: " + Thread.currentThread().getName());
+
         Log.d("connectGattRunnable", "isCommandBusy: " + isCommandBusy);
 
-        gatt = device.connectGatt(null, false, new CheckCharacteristicsDeviceBluetoothGattCallback(null));
+        gatt = device.connectGatt(null, false, new CheckCharacteristicsDeviceBluetoothGattCallback());
         Log.d("connectGattRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("connectGattRunnable", "run finished");
     };
 
-    Runnable discoverServicesRunnable = () -> {
+    final Runnable discoverServicesRunnable = () -> {
         Log.d("discoverServicesRunnable", "run called");
+        Log.d("discoverServicesRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("discoverServicesRunnable", "isCommandBusy: " + isCommandBusy);
-        boolean discoverServices = gatt.discoverServices();
-        Log.d("discoverServicesRunnable", "Device: " + gatt.getDevice().getName() + " - Services discovered: " + discoverServices);
+        boolean success = gatt.discoverServices();
+
+        if (!success) {
+            Log.e("indicateRACPRunnable", "discover services failed for device: " + gatt.getDevice().getName());
+            fail();
+        }
         Log.d("discoverServicesRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("discoverServicesRunnable", "run finished");
     };
 
-    Runnable disconnectGATTRunnable = () -> {
-        Log.d("disconnectAndCloseGATTRunnable", "run called");
-        Log.d("disconnectAndCloseGATTRunnable", "isCommandBusy: " + isCommandBusy);
+    final Runnable disconnectGATTRunnable = () -> {
+        Log.d("disconnectGATTRunnable", "run called");
+        Log.d("disconnectGATTRunnable", "Thread: " + Thread.currentThread().getName());
+        Log.d("disconnectGATTRunnable", "isCommandBusy: " + isCommandBusy);
         gatt.disconnect();
-        Log.d("disconnectAndCloseGATTRunnable", "isCommandBusy: " + isCommandBusy);
-        Log.d("disconnectAndCloseGATTRunnable", "run finished");
+        Log.d("disconnectGATTRunnable", "isCommandBusy: " + isCommandBusy);
+        Log.d("disconnectGATTRunnable", "run finished");
     };
 
-    Runnable closeGATTRunnable = () -> {
+    final Runnable closeGATTRunnable = () -> {
         Log.d("closeGATTRunnable", "run called");
+        Log.d("closeGATTRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("closeGATTRunnable", "isCommandBusy: " + isCommandBusy);
         gatt.close();
         Log.d("closeGATTRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("closeGATTRunnable", "run finished");
     };
 
-    Runnable indicateRACPRunnable = () -> {
+    final Runnable indicateRACPRunnable = () -> {
         Log.d("indicateRACPRunnable", "run called");
+        Log.d("indicateRACPRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("indicateRACPRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("indicateRACPRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+
         gatt.setCharacteristicNotification(recordAccessControlPointCharacteristic, true);
+        if (recordAccessControlPointCharacteristic.getDescriptors().size() > 1) {
+            Log.e("indicateRACPRunnable", "More than one descriptor found for recordAccessControlPointCharacteristic");
+            fail();
+        }
+
         BluetoothGattDescriptor descriptor = recordAccessControlPointCharacteristic.getDescriptors().get(0);
         descriptor.setValue(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE);
-        gatt.writeDescriptor(descriptor);
+        boolean success = gatt.writeDescriptor(descriptor);
+        if (!success) {
+            Log.e("indicateRACPRunnable", "write descriptor failed");
+            fail();
+        }
         Log.d("indicateRACPRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("indicateRACPRunnable", "run finished");
     };
 
 
-    Runnable notifyMeasurementRunnable = () -> {
+    final Runnable notifyMeasurementRunnable = () -> {
         Log.d("notifyMeasurementRunnable", "run called");
+        Log.d("notifyMeasurementRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("notifyMeasurementRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("notifyMeasurementRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        if (glucoseMeasurementCharacteristic.getDescriptors().size() > 1) {
+            Log.e("indicateRACPRunnable", "More than one descriptor found for glucoseMeasurementCharacteristic");
+            fail();
+        }
         gatt.setCharacteristicNotification(glucoseMeasurementCharacteristic, true);
         BluetoothGattDescriptor descriptor = glucoseMeasurementCharacteristic.getDescriptors().get(0);
         descriptor.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-        gatt.writeDescriptor(descriptor);
+        boolean success = gatt.writeDescriptor(descriptor);
+        if (!success) {
+            Log.e("notifyMeasurementRunnable", "write descriptor failed");
+            fail();
+        }
         Log.d("notifyMeasurementRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("notifyMeasurementRunnable", "run finished");
     };
 
-    Runnable notifyMeasurementContextRunnable = () -> {
+    final Runnable notifyMeasurementContextRunnable = () -> {
         Log.d("notifyMeasurementContextRunnable", "run called");
-        Log.d("notifyMeasurementContextRunnable", "isCommandBusy: " + isCommandBusy);        gatt.setCharacteristicNotification(glucoseMeasurementContextCharacteristic, true);
+        Log.d("notifyMeasurementContextRunnable", "Thread: " + Thread.currentThread().getName());
+        Log.d("notifyMeasurementContextRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("notifyMeasurementContextRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        if (glucoseMeasurementContextCharacteristic.getDescriptors().size() > 1) {
+            Log.e("indicateRACPRunnable", "More than one descriptor found for glucoseMeasurementContextCharacteristic");
+            fail();
+        }
+        gatt.setCharacteristicNotification(glucoseMeasurementContextCharacteristic, true);
         BluetoothGattDescriptor descriptor = glucoseMeasurementContextCharacteristic.getDescriptors().get(0);
         descriptor.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-        gatt.writeDescriptor(descriptor);
+        boolean success = gatt.writeDescriptor(descriptor);
+        if (!success) {
+            Log.e("notifyMeasurementContextRunnable", "write descriptor failed");
+            fail();
+        }
+
         Log.d("notifyMeasurementContextRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("notifyMeasurementContextRunnable", "run finished");
     };
 
 
-    Runnable requestNumberOfRecordsRunnable = () -> {
+    final Runnable requestNumberOfRecordsRunnable = () -> {
         Log.d("requestNumberOfRecordsRunnable", "run called");
+        Log.d("requestNumberOfRecordsRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("requestNumberOfRecordsRunnable", "isCommandBusy: " + isCommandBusy);
-        byte[] dataToWrite = {4, 1};
+
+        try {
+           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("requestNumberOfRecordsRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        byte[] dataToWrite = {GlucoseConstants.OP_CODE_REPORT_NUMBER_OF_STORED_RECORDS, GlucoseConstants.OPERATOR_ALL_RECORDS};
         recordAccessControlPointCharacteristic.setValue(dataToWrite);
         recordAccessControlPointCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
         boolean success = gatt.writeCharacteristic(recordAccessControlPointCharacteristic);
+
         if (!success) {
-            Log.e("requestNumberOfRecordsRunnable", "write failed");
+            Log.e("requestNumberOfRecordsRunnable", "write characteristic failed");
+            fail();
         }
+
+        requestedNumberOfRecords = true;
         Log.d("requestNumberOfRecordsRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("requestNumberOfRecordsRunnable", "run finished");
     };
 
     Runnable requestAllRecordsRunnable = () -> {
         Log.d("requestAllRecordsRunnable", "run called");
+        Log.d("requestAllRecordsRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("requestAllRecordsRunnable", "isCommandBusy: " + isCommandBusy);
-        byte[] dataToWrite = {1, 1};
+
+        try {
+           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("requestAllRecordsRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        byte[] dataToWrite = {GlucoseConstants.OP_CODE_REPORT_STORED_RECORDS, GlucoseConstants.OPERATOR_ALL_RECORDS};
         recordAccessControlPointCharacteristic.setValue(dataToWrite);
         recordAccessControlPointCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
         boolean success = gatt.writeCharacteristic(recordAccessControlPointCharacteristic);
         if (!success) {
             Log.e("requestAllRecordsRunnable", "write failed");
-            readingRecords = false;
-            resetQueue();
-            isCommandBusy = false;
-            enqueueCommand(closeGATTRunnable);
-        } else {
-            readingRecords = true;
+            fail();
         }
+
+        requestedAllRecords = true;
+
         Log.d("requestAllRecordsRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("requestAllRecordsRunnable", "run finished");
     };
 
-    Runnable requestLastRecordRunnable = () -> {
+    final Runnable requestLastRecordRunnable = () -> {
         Log.d("requestLastRecordRunnable", "run called");
+        Log.d("requestLastRecordRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("requestLastRecordRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("requestLastRecordRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
         byte[] numRecords = {(byte) (numberOfRecordsStored & 0xFF), (byte) (numberOfRecordsStored >>> 8)};
         byte[] dataToWrite = {GlucoseConstants.OP_CODE_REPORT_STORED_RECORDS, GlucoseConstants.OPERATOR_LAST_RECORD}; //, 1, numRecords[0], numRecords[1]};
         recordAccessControlPointCharacteristic.setValue(dataToWrite);
@@ -548,15 +834,94 @@ public class ReadDeviceActivity extends Activity {
         boolean success = gatt.writeCharacteristic(recordAccessControlPointCharacteristic);
         if (!success) {
             Log.e("requestLastRecordRunnable", "write failed");
-            readingRecords = false;
-            resetQueue();
-            isCommandBusy = false;
-            enqueueCommand(closeGATTRunnable);
-        } else {
-            readingRecords = true;
+            fail();
         }
+
+        requestedLastRecord = true;
+
         Log.d("requestLastRecordRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("requestLastRecordRunnable", "run finished");
     };
+
+    final Runnable requestFirstRecordRunnable = () -> {
+        Log.d("requestFirstRecordRunnable", "run called");
+        Log.d("requestFirstRecordRunnable", "Thread: " + Thread.currentThread().getName());
+        Log.d("requestFirstRecordRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("requestFirstRecordRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        byte[] numRecords = {(byte) (numberOfRecordsStored & 0xFF), (byte) (numberOfRecordsStored >>> 8)};
+        byte[] dataToWrite = {GlucoseConstants.OP_CODE_REPORT_STORED_RECORDS, GlucoseConstants.OPERATOR_FIRST_RECORD}; //, 1, numRecords[0], numRecords[1]};
+        recordAccessControlPointCharacteristic.setValue(dataToWrite);
+        recordAccessControlPointCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+        boolean success = gatt.writeCharacteristic(recordAccessControlPointCharacteristic);
+        if (!success) {
+            Log.e("requestFirstRecordRunnable", "write failed");
+            fail();
+        }
+
+        requestedFirstRecord = true;
+
+        Log.d("requestFirstRecordRunnable", "isCommandBusy: " + isCommandBusy);
+        Log.d("requestFirstRecordRunnable", "run finished");
+    };
+
+    final Runnable readGlucoseFeatureRunnable= () -> {
+        Log.d("readGlucoseFeatureRunnable", "run called");
+        Log.d("readGlucoseFeatureRunnable", "Thread: " + Thread.currentThread().getName());
+        Log.d("readGlucoseFeatureRunnable", "isCommandBusy: " + isCommandBusy);
+
+        try {
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+        } catch (InterruptedException e) {
+            // Handle the exception if the thread is interrupted
+            Thread.currentThread().interrupt(); // Restore the interrupted status
+            Log.d("readGlucoseFeatureRunnable", "Thread was interrupted: " + e.getMessage());
+        }
+
+        if ((glucoseFeatureCharacteristic.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ) != 0) {
+            boolean success = gatt.readCharacteristic(glucoseFeatureCharacteristic);
+            if (!success) {
+                Log.e("readGlucoseFeatureRunnable", "write failed");
+                fail();
+            }
+        } else {
+            Log.e("readGlucoseFeatureRunnable", "readGlucoseFeatureRunnable - glucoseFeatureCharacteristic is not readable");
+            fail();
+        }
+
+        Log.d("readGlucoseFeatureRunnable", "isCommandBusy: " + isCommandBusy);
+        Log.d("readGlucoseFeatureRunnable", "run finished");
+    };
+
+    private void setText() {
+        TextView statusText = findViewById(R.id.whatever);
+        String status = getStatus();
+        statusText.setText(status);
+        TextView lastMeasurement = findViewById(R.id.last_measurement);
+        lastMeasurement.setText("Last measurement: " + Float.toString(lastRecord.getGlucoseConcentration()));
+    }
+
+    private String getStatus() {
+
+        String nl = "\n";
+        StringBuilder sb = new StringBuilder();
+        sb.append("Status: ");
+        sb.append(nl);
+        sb.append("Number of records found: " + numberOfRecordsStored);
+        sb.append(nl);
+        sb.append("First record: " + firstRecord);
+        sb.append(nl);
+        sb.append("Last record: " + lastRecord);
+        sb.append(nl);
+        return sb.toString();
+    }
+
 
 }

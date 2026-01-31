@@ -2,9 +2,9 @@ package whatever.glucose_bt_ble;
 
 public class GMMeasurement {
 
-    String ts;
-    Float val;
-    String ctx;
+    private final String ts;
+    private final Float val;
+    private final String ctx;
 
     public GMMeasurement(String ts, Float val, String ctx) {
         this.ts = ts;
@@ -16,12 +16,11 @@ public class GMMeasurement {
         return ts;
     }
 
-    public void setTs(String ts) {
-        this.ts = ts;
-    }
-
     public Float getVal() {
         return val;
     }
 
+    public String getCtx() {
+        return ctx;
+    }
 }

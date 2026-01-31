@@ -7,4 +7,6 @@
     <string name="start">Start</string>
     <string name="connect">Connect</string>
     <string name="existing_measurements">Existing measurements</string>
+    <string name="startup_image">Startup image</string>
+    <string name="read_device">Read device</string>
 </resources>

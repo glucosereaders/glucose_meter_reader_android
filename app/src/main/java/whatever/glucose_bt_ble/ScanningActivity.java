@@ -13,7 +13,6 @@ import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
-import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.ScanCallback;
@@ -21,6 +20,7 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,32 +29,31 @@ import android.os.ParcelUuid;
 import android.util.Log;
 import android.widget.TextView;
 
-
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-public class ScanningActivity extends Activity implements GlucoseConstants {
+public class ScanningActivity extends Activity  {
 
 
-    private RecyclerView recyclerView;
+    private final ConcurrentLinkedDeque<Runnable> commandQueue = new ConcurrentLinkedDeque<>();
+    private final AtomicBoolean isCommandBusy = new AtomicBoolean(false);
+
     private DeviceListAdapter adapter;
-    private List<BluetoothDevice> dataList = new ArrayList<>();
+    private final List<BluetoothDevice> deviceList = Collections.synchronizedList(new ArrayList<>());
 
-    private boolean scanning;
+    private static final int SCAN_PERIOD = 1000;
 
-    private static final int SCAN_PERIOD = 3000;
+    private final HashMap<String, BluetoothDevice> devices = new HashMap<>();
 
-
-    private HashMap<String, BluetoothDevice> devices = new HashMap<String, BluetoothDevice>();
-
-
-    private Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
 
     @Override
@@ -69,12 +68,11 @@ public class ScanningActivity extends Activity implements GlucoseConstants {
     }
 
     private void initDeviceList() {
-        recyclerView = findViewById(R.id.device_list_recycler_view);
+        RecyclerView recyclerView = findViewById(R.id.device_list);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new DeviceListAdapter(dataList);
+        adapter = new DeviceListAdapter(deviceList);
         recyclerView.setAdapter(adapter);
     }
-
 
     @Override
     protected void onResume() {
@@ -82,59 +80,51 @@ public class ScanningActivity extends Activity implements GlucoseConstants {
 
         Log.d("ScanningActivity", "onResume called");
 
-        findBondedDevices();
-        findUnbondingDevices(SCAN_PERIOD);
-
+        scanForDevices();
     }
 
-    private void findBondedDevices() {
-        Log.d("ScanningActivity", "findBondedDevices called");
-        Set<BluetoothDevice> bondedDevices = MainActivity.getBluetoothAdapter().getBondedDevices();
 
-        if (bondedDevices.size() > 0) {
 
-            for (BluetoothDevice device : bondedDevices) {
 
-                checkDevice(device);
+    private void scanForDevices() {
+        Log.d("ScanningActivity", "findUnbondedDevices called");
+        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        handler.post(() -> {
+            enqueueCommand(new FindDevicesRunnable());
+        });
+    }
 
-                if (device.getType() == BluetoothDevice.DEVICE_TYPE_LE) {
-                    Log.d("ScanningActivity", "Connecting to GATT for device: " + device.getName());
-                    BluetoothGatt bluetoothGatt = device.connectGatt(this, false, new CheckBondedDeviceBluetoothGattCallback(this), BluetoothDevice.TRANSPORT_LE);
-                } else {
-                    Log.d("ScanningActivity", "Skipping non-LE bonded device: " + device.getName());
-                }
-            }
+
+
+    private void enqueueCommand(Runnable command) {
+        Log.d("ScanningActivity", "enqueueCommand: runnable = " + command.getClass());
+        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        Log.d("ScanningActivity", "isCommandBusy: " + isCommandBusy);
+
+        Log.d("ScanningActivity", "queue size before: " + commandQueue.size());
+        commandQueue.addLast(command);
+        Log.d("ScanningActivity", "queue size after: " + commandQueue.size());
+        if (!isCommandBusy.get()) {
+            handler.post(this::nextCommand);
         }
     }
 
-    private void findUnbondingDevices(int duration) {
-        Log.d("ScanningActivity", "startScanning called with duration: " + duration);
+    private void nextCommand() {
+        Log.d("ScanningActivity", "nextCommand");
+        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        Log.d("ScanningActivity", "isCommandBusy: " + isCommandBusy);
+        if (isCommandBusy.get()) return;
 
-        handler.postDelayed(() -> {
-            MainActivity.getBluetoothLeScanner().stopScan(leScanCallback);
-            TextView page_header = findViewById(R.id.scanning_header);
-            page_header.setText("Devices found");
-        }, duration);
-
-        //MainActivity.getBluetoothLeScanner().startScan(leScanCallback);
-
-        ParcelUuid serviceUuid = ParcelUuid.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE);
-
-        ScanFilter scanFilter = new ScanFilter.Builder()
-                .setServiceUuid(serviceUuid)
-                .build();
-
-        List<ScanFilter> scanFilters = new ArrayList<>();
-        scanFilters.add(scanFilter);
-
-        ScanSettings scanSettings = new ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                .build();
-
-        MainActivity.getBluetoothLeScanner().startScan(scanFilters, scanSettings, leScanCallback);
-
+        Log.d("ScanningActivity", "queue size before: " + commandQueue.size());
+        Runnable command = commandQueue.poll();
+        Log.d("ScanningActivity", "queue size after: " + commandQueue.size());
+        if (command != null) {
+            handler.post(() -> {
+                isCommandBusy.set(true);
+                command.run();
+            });
+        }
     }
-
 
     private final ScanCallback leScanCallback = new ScanCallback() {
         @Override
@@ -142,15 +132,35 @@ public class ScanningActivity extends Activity implements GlucoseConstants {
             super.onScanResult(callbackType, result);
 
             Log.d("ScanCallback", "onScanResult called with callbackType: " + callbackType);
+            Log.d("ScanCallback", "Thread: " + Thread.currentThread().getName());
+
+            if (callbackType != ScanSettings.CALLBACK_TYPE_ALL_MATCHES) {
+                Log.e("ScanCallback", "unexpected callback type");
+                finish();
+                return;
+            }
+
+            if (result == null || result.getDevice() == null) {
+                Log.e("ScanCallback", "null result or null device returned");
+                finish();
+                return;
+            }
 
             String address = result.getDevice().getAddress();
             String name = result.getDevice().getName();
+
             if (!devices.containsKey(address)) {
 
                 ScanRecord scanRecord = result.getScanRecord();
+                if (scanRecord == null) {
+                    Log.e("ScanningActivity", "No scan record - skipping device with address: " + address);
+                    finish();
+                    return;
+                }
+
                 List<ParcelUuid> serviceUuids = scanRecord.getServiceUuids();
                 boolean foundGlucoseService = false;
-                if (serviceUuids != null && serviceUuids.size() > 0) {
+                if (serviceUuids != null && !serviceUuids.isEmpty()) {
                     for (ParcelUuid uuid : serviceUuids) {
                         UUID glucoseServiceUuid = UUID.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE);
                         if (uuid.getUuid().equals(glucoseServiceUuid)) {
@@ -172,9 +182,13 @@ public class ScanningActivity extends Activity implements GlucoseConstants {
 
                 // Found new device
                 if (result.getDevice().getType() != DEVICE_TYPE_UNKNOWN) {
-                    devices.put(address, result.getDevice());
-                    adapter.addDevice(result.getDevice(), true);
-                    Log.d("ScanningActivity", "Adding device with address: " + address + " and name: " + name);
+                    if (devices.containsKey(address)) {
+                        Log.d("ScanningActivity", "Device already in list - skipping");
+                    } else {
+                        devices.put(address, result.getDevice());
+                        adapter.addDevice(result.getDevice(), true);
+                        Log.d("ScanningActivity", "Adding device with address: " + address + " and name: " + name);
+                    }
                 } else {
                     Log.d("ScanningActivity", "Skipping device with unknown type: " + address);
                 }
@@ -275,113 +289,54 @@ public class ScanningActivity extends Activity implements GlucoseConstants {
     }
 
 
-    private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
-        @Override
-        public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                Log.d("ScanningActivity", "Gatt state: connected");
-                gatt.discoverServices();
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                Log.d("ScanningActivity", "Gatt state: disconnected");
-            }
-        }
-
-        @Override
-        public void onServicesDiscovered(BluetoothGatt gatt, int status) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                List<BluetoothGattService> services = gatt.getServices();
-                for (BluetoothGattService service : services) {
-                    Log.d("ScanningActivity", "Service: " + service.getUuid().toString());
-                    List<BluetoothGattCharacteristic> characteristics = service.getCharacteristics();
-                    for (BluetoothGattCharacteristic characteristic : characteristics) {
-                        Log.d("ScanningActivity", "Characteristic: " + characteristic.getUuid().toString());
-                    }
-                }
-
-            }
-        }
-    };
-
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        Log.d("ScanningActivity", "onPause called");
-    }
-
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        Log.d("ScanningActivity", "onStop called");
-    }
-
-    @Override
-    protected void onRestart() {
-        super.onRestart();
-        Log.d("ScanningActivity", "onRestart called");
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        Log.d("ScanningActivity", "onDestroy called");
-    }
-
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         Log.d("ScanningActivity", "onActivityResult called");
+        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+
     }
 
 
-    private static class CheckBondedDeviceBluetoothGattCallback extends BluetoothGattCallback {
-
-        private ScanningActivity caller;
-
-        public CheckBondedDeviceBluetoothGattCallback(ScanningActivity caller) {
-            this.caller = caller;
-        }
+    private class FindDevicesRunnable implements Runnable {
 
         @Override
-        public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
-            Log.d("CheckBondedDeviceBluetoothGattCallback", "onConnectionStateChange called. status = " + status + ", newState = " + newState);
-            Log.d("CheckBondedDeviceBluetoothGattCallback", "device = " + gatt.getDevice().getName());
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                // successfully connected to the GATT Server
-                boolean discoverServices = gatt.discoverServices();
-                Log.d("CheckBondedDeviceBluetoothGattCallback", "Device: " + gatt.getDevice().getName() + " - Services discovered: " + discoverServices);
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                if (status == 133) {
-                    // Device queried doesn't respond
-                    // Add to list as disconnected device
-                    Log.d("CheckBondedDeviceBluetoothGattCallback", "Device not connected");
-                    caller.runOnUiThread(() -> caller.adapter.addDevice(gatt.getDevice(), false));
-                }
-                // disconnected from the GATT Server
-                Log.d("CheckBondedDeviceBluetoothGattCallback", "disconnected state: " + newState);
-                gatt.close();
-            } else {
-                Log.e("CheckBondedDeviceBluetoothGattCallback", "unknown state: " + newState);
-            }
-        }
+        public void run() {
 
-        @Override
-        public void onServicesDiscovered(BluetoothGatt gatt, int status) {
-            super.onServicesDiscovered(gatt, status);
-            Log.d("CheckBondedDeviceBluetoothGattCallback", "onServicesDiscovered called");
-            List<BluetoothGattService> services = gatt.getServices();
-            Log.d("CheckBondedDeviceBluetoothGattCallback", "Services discovered: " + services.size());
-            services.forEach(s -> Log.d("CheckBondedDeviceBluetoothGattCallback", "Service found: " + s.getUuid()));
-            boolean foundGlucoseService = services.stream().anyMatch(s -> s.getUuid().equals(UUID.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE)));
-            if (foundGlucoseService) {
-                Log.d("CheckBondedDeviceBluetoothGattCallback", "Found Glucose service - adding device");
-                caller.runOnUiThread(() -> caller.adapter.addDevice(gatt.getDevice(), true));
-            }
-            gatt.disconnect();
-            gatt.close();
+            Log.d("FindUnbondingDevicesRunnable", "run called with duration: " + ScanningActivity.SCAN_PERIOD);
+            Log.d("FindUnbondingDevicesRunnable", "Thread: " + Thread.currentThread().getName());
+
+            handler.postDelayed(() -> {
+                Log.d("FindUnbondingDevicesRunnable", "Stopping scanner");
+                Log.d("FindUnbondingDevicesRunnable", "Thread: " + Thread.currentThread().getName());
+                MainActivity.getBluetoothLeScanner().stopScan(leScanCallback);
+                TextView page_header = findViewById(R.id.scanning_header);
+                page_header.setText("Devices found");
+                isCommandBusy.set(false);
+                handler.post(ScanningActivity.this::nextCommand);
+            }, ScanningActivity.SCAN_PERIOD);
+
+
+            ParcelUuid serviceUuid = ParcelUuid.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE);
+
+            ScanFilter scanFilter = new ScanFilter.Builder()
+                    .setServiceUuid(serviceUuid)
+                    .build();
+
+            List<ScanFilter> scanFilters = new ArrayList<>();
+            scanFilters.add(scanFilter);
+
+            ScanSettings scanSettings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .build();
+
+            MainActivity.getBluetoothLeScanner().startScan(scanFilters, scanSettings, leScanCallback);
+
         }
     }
+
+
+
 
 }

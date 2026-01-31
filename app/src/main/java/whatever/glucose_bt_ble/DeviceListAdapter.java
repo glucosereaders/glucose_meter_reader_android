@@ -1,9 +1,5 @@
 package whatever.glucose_bt_ble;
 
-import static android.app.PendingIntent.getActivity;
-
-import static androidx.core.content.ContextCompat.startActivity;
-
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
@@ -14,17 +10,18 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
 public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.MyViewHolder> {
-    private List<DeviceListAdapter.Device> dataList;
+    private final List<DeviceListAdapter.Device> deviceList;
 
 
     private static class Device {
-        private BluetoothDevice device;
+        private final BluetoothDevice device;
         private boolean connected = true;
 
         public Device(BluetoothDevice device) {
@@ -40,22 +37,15 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
             return device;
         }
 
-        public void setDevice(BluetoothDevice device) {
-            this.device = device;
-        }
-
         public boolean isConnected() {
             return connected;
         }
 
-        public void setConnected(boolean connected) {
-            this.connected = connected;
-        }
     }
 
     public static class MyViewHolder extends RecyclerView.ViewHolder {
-        public TextView itemTitle;
-        public Button connectButton;
+        public final TextView itemTitle;
+        public final Button connectButton;
         public String deviceAddress;
 
         public MyViewHolder(View v) {
@@ -65,12 +55,13 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
         }
     }
 
-    public DeviceListAdapter(List<BluetoothDevice> dataList) {
-        this.dataList = dataList.stream()
-                .map(d -> new DeviceListAdapter.Device(d))
+    public DeviceListAdapter(List<BluetoothDevice> deviceList) {
+        this.deviceList = deviceList.stream()
+                .map(Device::new)
                 .collect(Collectors.toList());
     }
 
+    @NonNull
     @Override
     public DeviceListAdapter.MyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
         View v = LayoutInflater.from(parent.getContext())
@@ -79,23 +70,22 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
     }
 
     @Override
-    public void onBindViewHolder(MyViewHolder holder, int position) {
-        String name = dataList.get(position).getDevice().getName();
+    public void onBindViewHolder(@NonNull MyViewHolder holder, int position) {
+        String name = deviceList.get(position).getDevice().getName();
         if (name == null) {
             name = "Unknown";
         }
-        String address = dataList.get(position).getDevice().getAddress();
+        String address = deviceList.get(position).getDevice().getAddress();
         holder.itemTitle.setText(name);
         holder.deviceAddress = address;
-        boolean connected = dataList.get(position).isConnected();
+        boolean connected = deviceList.get(position).isConnected();
         if (!connected) {
             holder.connectButton.setEnabled(false);
         } else {
             holder.connectButton.setOnClickListener(v -> {
                 Context context = holder.itemView.getContext();
-                Toast.makeText(context, "Button was pressed: " + address, Toast.LENGTH_LONG).show();
                 Intent intent = new Intent(context, ReadDeviceActivity.class);
-                intent.putExtra("selected_device", dataList.get(position).getDevice());
+                intent.putExtra("selected_device", deviceList.get(position).getDevice());
                 context.startActivity(intent);
             });
         }
@@ -104,19 +94,13 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
 
     @Override
     public int getItemCount() {
-        return dataList.size();
+        return deviceList.size();
     }
 
-    public void updateConnectedDevices(List<BluetoothDevice> newList) {
-        dataList = newList.stream()
-                .map(d -> new DeviceListAdapter.Device(d, true))
-                .collect(Collectors.toList());
-        notifyDataSetChanged(); // Notifies the adapter that the data has changed
-    }
 
     public void addDevice(BluetoothDevice device, boolean connected) {
-        dataList.add(new Device(device, connected));
-        notifyItemInserted(dataList.size() - 1);
+        deviceList.add(new Device(device, connected));
+        notifyItemInserted(deviceList.size() - 1);
     }
 
 }
