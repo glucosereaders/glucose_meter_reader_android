@@ -7,9 +7,11 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.content.Context;
 import android.content.Intent;
+import android.content.LocusId;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -17,6 +19,7 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
@@ -38,9 +41,6 @@ public class MainActivity extends Activity {
 
     private static final String MEASUREMENTS_FILENAME = "measurements.json";
 
-    private static BluetoothAdapter bluetoothAdapter;
-    private static BluetoothLeScanner bluetoothLeScanner;
-
     private static boolean runWithBluetooth = false;
 
     private boolean hasBluetoothLeFeature;
@@ -48,24 +48,16 @@ public class MainActivity extends Activity {
     private boolean isBluetoothAdaptorAvailable;
     private boolean isBluetoothAdaptorEnabled;
     private boolean isLocationEnabled;
-    private boolean isBluetoothLeScannerAvailable;
 
     protected boolean canScanDevices = false;
     protected static boolean hasExistingMeasurements = false;
-
-    protected static BluetoothLeScanner getBluetoothLeScanner() {
-        return bluetoothLeScanner;
-    }
-
-    protected static BluetoothAdapter getBluetoothAdapter() {
-        return bluetoothAdapter;
-    }
+    private boolean isBluetoothLeScannerAvailable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-//        Log.d("MainActivity", "onCreate called");
+        Log.d("MainActivity", "onCreate called");
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
@@ -74,6 +66,66 @@ public class MainActivity extends Activity {
         initAndCheck();
 
         setupStartButton();
+    }
+
+    @Override
+    public void setLocusContext(@Nullable LocusId locusId, @Nullable Bundle bundle) {
+        super.setLocusContext(locusId, bundle);
+        Log.d("MainActivity", "setLocusContext called");
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState, @Nullable PersistableBundle persistentState) {
+        super.onCreate(savedInstanceState, persistentState);
+        Log.d("MainActivity", "onCreate called");
+    }
+
+    @Override
+    public void onRestoreInstanceState(@Nullable Bundle savedInstanceState, @Nullable PersistableBundle persistentState) {
+        super.onRestoreInstanceState(savedInstanceState, persistentState);
+        Log.d("MainActivity", "onRestoreInstanceState called");
+    }
+
+    @Override
+    protected void onPostCreate(@Nullable Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        Log.d("MainActivity", "onPostCreate called");
+    }
+
+    @Override
+    public void onPostCreate(@Nullable Bundle savedInstanceState, @Nullable PersistableBundle persistentState) {
+        super.onPostCreate(savedInstanceState, persistentState);
+        Log.d("MainActivity", "onPostCreate called");
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Log.d("MainActivity", "onStart called");
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        Log.d("MainActivity", "onRestart called");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Log.d("MainActivity", "onResume called");
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        Log.d("MainActivity", "onPostResume called");
+    }
+
+    @Override
+    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
+        super.onTopResumedActivityChanged(isTopResumedActivity);
+        Log.d("MainActivity", "onTopResumedActivityChanged called");
     }
 
     private void initAndCheck() {
@@ -108,7 +160,11 @@ public class MainActivity extends Activity {
 
     private void setupMain() {
 
-        setContentView(R.layout.activity_main);
+        setContentView(R.layout.main);
+
+        canScanDevices = true;
+        hasExistingMeasurements = true;
+
 
         if (canScanDevices) {
             setupScanButton();
@@ -123,9 +179,12 @@ public class MainActivity extends Activity {
         }
 
         // TODO: improve
-        TextView statusText = findViewById(R.id.status_text);
-        String status = getStatus();
-        statusText.setText(status);
+        if (!canScanDevices || !hasExistingMeasurements) {
+            TextView statusText = findViewById(R.id.status_text);
+            String status = getStatus();
+            statusText.setText(status);
+            statusText.setVisibility(View.VISIBLE);
+        }
     }
 
     private void setupScanButton() {
@@ -174,9 +233,9 @@ public class MainActivity extends Activity {
             return false;
         }
 
-        bluetoothAdapter = bluetoothManager.getAdapter();
+        GlucoseMeterReaderApp.setBluetoothAdapter(bluetoothManager.getAdapter());
 
-        if (bluetoothAdapter == null) {
+        if (GlucoseMeterReaderApp.getBluetoothAdapter() == null) {
             Log.d("MainActivity", "BluetoothAdapter not available");
             return false;
         }
@@ -214,21 +273,21 @@ public class MainActivity extends Activity {
     private boolean isBluetoothAdaptorEnabled() {
         //Log.d("MainActivity", "isBluetoothAdaptorEnabled called");
 
-        if (bluetoothAdapter == null) {
+        if (GlucoseMeterReaderApp.getBluetoothAdapter() == null) {
             Log.d("MainActivity", "BluetoothAdapter not available");
             return false;
         }
 
-        Log.d("MainActivity", "BluetoothAdapter " + (bluetoothAdapter.isEnabled() ? "" : "not ") + "enabled");
-        return bluetoothAdapter.isEnabled();
+        Log.d("MainActivity", "BluetoothAdapter " + (GlucoseMeterReaderApp.getBluetoothAdapter().isEnabled() ? "" : "not ") + "enabled");
+        return GlucoseMeterReaderApp.getBluetoothAdapter().isEnabled();
     }
 
     private boolean isBluetoothLeScannerAvailable() {
         //Log.d("MainActivity", "isBluetoothLeScannerAvailable called");
 
-        bluetoothLeScanner = bluetoothAdapter.getBluetoothLeScanner();
+        GlucoseMeterReaderApp.setBluetoothLeScanner(GlucoseMeterReaderApp.getBluetoothAdapter().getBluetoothLeScanner());
 
-        if (bluetoothLeScanner == null) {
+        if (GlucoseMeterReaderApp.getBluetoothLeScanner() == null) {
             Log.d("MainActivity", "Bluetooth LE scanner not available");
             return false;
         }
@@ -393,11 +452,15 @@ public class MainActivity extends Activity {
         String newline = "\n";
 
         StringBuilder statusStringBuilder = new StringBuilder();
-        statusStringBuilder.append("Can read BLE devices: ");
-        statusStringBuilder.append(canScanDevices);
-        statusStringBuilder.append(newline);
 
         if (!canScanDevices) {
+            statusStringBuilder.append("Can't scan for BLE devices: ");
+            statusStringBuilder.append(newline);
+            statusStringBuilder.append("Features not supported for this phone/device or permissions not granted");
+            statusStringBuilder.append(newline);
+            statusStringBuilder.append(newline);
+            statusStringBuilder.append("Details:");
+            statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth LE feature supported: ");
             statusStringBuilder.append(hasBluetoothLeFeature);
             statusStringBuilder.append(newline);
@@ -416,10 +479,13 @@ public class MainActivity extends Activity {
             statusStringBuilder.append("Bluetooth LE permissions allowed: ");
             statusStringBuilder.append(hasAccessFineLocationPermission());
             statusStringBuilder.append(newline);
+            statusStringBuilder.append(newline);
         }
 
-        statusStringBuilder.append("Has existing, stored measurements: ");
-        statusStringBuilder.append(hasExistingMeasurements);
+        if (!hasExistingMeasurements) {
+            statusStringBuilder.append("No existing measurements stored");
+            statusStringBuilder.append(newline);
+        }
 
         return statusStringBuilder.toString();
     }

@@ -8,16 +8,16 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.MyViewHolder> {
-    private final List<DeviceListAdapter.Device> deviceList;
+    private final List<DeviceListAdapter.Device> deviceList = Collections.synchronizedList(new ArrayList<>());
 
 
     private static class Device {
@@ -55,11 +55,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
         }
     }
 
-    public DeviceListAdapter(List<BluetoothDevice> deviceList) {
-        this.deviceList = deviceList.stream()
-                .map(Device::new)
-                .collect(Collectors.toList());
-    }
 
     @NonNull
     @Override
@@ -92,16 +87,26 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
 
     }
 
+    public void clear() {
+        deviceList.clear();
+        notifyDataSetChanged();
+    }
+
     @Override
     public int getItemCount() {
         return deviceList.size();
     }
 
 
-    public void addDevice(BluetoothDevice device, boolean connected) {
+    public synchronized void addDevice(BluetoothDevice device, boolean connected) {
         deviceList.add(new Device(device, connected));
         notifyItemInserted(deviceList.size() - 1);
     }
+
+    public boolean hasDevice(String deviceAddress) {
+        return deviceList.stream().anyMatch(d -> d.getDevice().getAddress().equalsIgnoreCase(deviceAddress));
+    }
+
 
 }
 

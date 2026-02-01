@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">BLEGlucoseMeterReader</string>
     <string name="app_title">Bluetooth LE Glucose Meter Reader</string>
-    <string name="scan_devices">Scan devices</string>
+    <string name="scan_devices">Scan for devices</string>
     <string name="read_stored_measurements">Read stored measurements</string>
     <string name="scanning">Scanning</string>
     <string name="start">Start</string>
@@ -9,4 +9,5 @@
     <string name="existing_measurements">Existing measurements</string>
     <string name="startup_image">Startup image</string>
     <string name="read_device">Read device</string>
+    <string name="scan">Scan</string>
 </resources>
