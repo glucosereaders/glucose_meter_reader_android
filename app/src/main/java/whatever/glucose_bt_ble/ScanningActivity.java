@@ -5,7 +5,6 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
-import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,15 +19,13 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ScanningActivity extends Activity {
 
 
-    private final ConcurrentLinkedDeque<Runnable> commandQueue = new ConcurrentLinkedDeque<>();
-    private final AtomicBoolean isCommandBusy = new AtomicBoolean(false);
-    private DeviceListAdapter adapter;
+    private final AtomicBoolean isScanning = new AtomicBoolean(false);
+    private ScanningDeviceListAdapter adapter;
     private static final int SCAN_PERIOD = 2000;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -48,49 +45,55 @@ public class ScanningActivity extends Activity {
 
     private void setupScanButton() {
         Button scanButton = findViewById(R.id.scan_button);
-        scanButton.setOnClickListener(v -> {
-            scanForDevices();
-        });
+        scanButton.setOnClickListener(v -> scanForDevices());
     }
 
     private void setupDeviceList() {
         RecyclerView recyclerView = findViewById(R.id.device_list);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new DeviceListAdapter();
+        adapter = new ScanningDeviceListAdapter();
         recyclerView.setAdapter(adapter);
     }
 
     @Override
     protected void onResume() {
+        Log.d("ScanningActivity", "onResume called");
         super.onResume();
 
-        Log.d("ScanningActivity", "onResume called");
-
-        scanForDevices();
+        if (!isScanning.get()) {
+            Log.d("ScanningActivity", "onResume - starting scan");
+            scanForDevices();
+        }
     }
 
     @Override
     protected void onPause() {
+        Log.d("ScanningActivity", "onPause called");
         super.onPause();
-        handler.removeCallbacksAndMessages(null);
 
-        try {
-            if (GlucoseMeterReaderApp.getBluetoothLeScanner() != null) {
-                GlucoseMeterReaderApp.getBluetoothLeScanner().stopScan(leScanCallback);
-            }
-        } catch (Exception e) {
-            Log.e("ScanningActivity", "Error stopping scan", e);
-        }
-        isCommandBusy.set(false);
-        commandQueue.clear();
+        Log.d("ScanningActivity", "onPause - stopping scan");
+        stopScanner();
+        isScanning.set(false);
+
     }
+
 
     @Override
     protected void onDestroy() {
         Log.d("ScanningActivity", "onDestroy called");
-        handler.removeCallbacksAndMessages(null);
-        commandQueue.clear();
-        isCommandBusy.set(false);
+
+        Log.d("ScanningActivity", "onDestroy - stopping scan");
+        stopScanner();
+        isScanning.set(false);
+
+        super.onDestroy();
+    }
+
+    private void stopScanner() {
+        Log.d("ScanningActivity", "stopScanner called");
+        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        Log.d("ScanningActivity", "isScanning: " + isScanning.get());
+
 
         try {
             if (GlucoseMeterReaderApp.getBluetoothLeScanner() != null) {
@@ -98,15 +101,21 @@ public class ScanningActivity extends Activity {
             }
         } catch (Exception e) {
             Log.e("ScanningActivity", "Error stopping scan", e);
+        } finally {
+            handler.removeCallbacksAndMessages(null);
+            isScanning.set(false);
         }
 
-        super.onDestroy();
+        Log.d("ScanningActivity", "isScanning: " + isScanning.get());
     }
 
     private void scanForDevices() {
-        Log.d("ScanningActivity", "findUnbondedDevices called");
+        Log.d("ScanningActivity", "scanForDevices called");
         Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        Log.d("ScanningActivity", "isScanning: " + isScanning.get());
+
         handler.post(() -> {
+
             TextView page_header = findViewById(R.id.scanning_header);
             page_header.setText("Scanning");
 
@@ -117,54 +126,29 @@ public class ScanningActivity extends Activity {
             deviceList.setVisibility(View.INVISIBLE);
 
             adapter.clear();
-            enqueueCommand(new FindDevicesRunnable());
+
+            startScanner();
         });
     }
 
-
-    private void enqueueCommand(Runnable command) {
-        Log.d("ScanningActivity", "enqueueCommand: runnable = " + command.getClass());
-        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
-        Log.d("ScanningActivity", "isCommandBusy: " + isCommandBusy);
-
-        Log.d("ScanningActivity", "queue size before: " + commandQueue.size());
-        commandQueue.addLast(command);
-        Log.d("ScanningActivity", "queue size after: " + commandQueue.size());
-        if (!isCommandBusy.get()) {
-            handler.post(this::nextCommand);
-        }
-    }
-
-    private void nextCommand() {
-        Log.d("ScanningActivity", "nextCommand");
-        Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
-        Log.d("ScanningActivity", "isCommandBusy: " + isCommandBusy);
-        if (isCommandBusy.get()) return;
-
-        Log.d("ScanningActivity", "queue size before: " + commandQueue.size());
-        Runnable command = commandQueue.poll();
-        Log.d("ScanningActivity", "queue size after: " + commandQueue.size());
-        if (command != null) {
-            handler.post(() -> {
-                isCommandBusy.set(true);
-                command.run();
-            });
-        }
-    }
 
     private final ScanCallback leScanCallback = new ScanCallback() {
 
 
         @Override
         public void onBatchScanResults(List<ScanResult> results) {
-            super.onBatchScanResults(results);
             Log.d("ScanCallback", "onBatchScanResults called");
+            Log.d("ScanCallback", "isScanning: " + isScanning.get());
+
+            super.onBatchScanResults(results);
         }
 
         @Override
         public void onScanFailed(int errorCode) {
+            Log.e("ScanCallback", "onScanFailed called with errorCode: " + errorCode);
+            Log.d("ScanCallback", "isScanning: " + isScanning.get());
+
             super.onScanFailed(errorCode);
-            Log.d("ScanCallback", "onScanResult called with errorCode: " + errorCode);
         }
 
         @Override
@@ -173,6 +157,7 @@ public class ScanningActivity extends Activity {
 
             Log.d("ScanCallback", "onScanResult called with callbackType: " + callbackType);
             Log.d("ScanCallback", "Thread: " + Thread.currentThread().getName());
+            Log.d("ScanCallback", "isScanning: " + isScanning.get());
 
             // TODO: clean up error handling
 
@@ -189,13 +174,12 @@ public class ScanningActivity extends Activity {
             String address = result.getDevice().getAddress();
             String name = result.getDevice().getName();
 
+
             handler.post(() -> {
                 if (!adapter.hasDevice(address)) {
-
                     // Found new device
                     adapter.addDevice(result.getDevice(), true);
                     Log.d("ScanningActivity", "Adding device with address: " + address + " and name: " + name);
-
                 } else {
                     // Skipping device
                     Log.d("ScanningActivity", "Skipping device with address: " + address + ", name: " + name);
@@ -205,66 +189,58 @@ public class ScanningActivity extends Activity {
     };
 
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        Log.d("ScanningActivity", "onActivityResult called");
+    private void startScanner() {
+
+        Log.d("ScanningActivity", "startScanner called with duration: " + ScanningActivity.SCAN_PERIOD);
         Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+        Log.d("ScanningActivity", "isScanning: " + isScanning.get());
 
-    }
+        handler.postDelayed(() -> {
+            Log.d("ScanningActivity", "Stopping scanner");
+            Log.d("ScanningActivity", "Thread: " + Thread.currentThread().getName());
+            Log.d("ScanningActivity", "isScanning: " + isScanning.get());
 
-
-    private class FindDevicesRunnable implements Runnable {
-
-        @Override
-        public void run() {
-
-            Log.d("FindDevicesRunnable", "run called with duration: " + ScanningActivity.SCAN_PERIOD);
-            Log.d("FindDevicesRunnable", "Thread: " + Thread.currentThread().getName());
-
-            handler.postDelayed(() -> {
-                Log.d("FindDevicesRunnable", "Stopping scanner");
-                Log.d("FindDevicesRunnable", "Thread: " + Thread.currentThread().getName());
-
-                GlucoseMeterReaderApp.getBluetoothLeScanner().stopScan(leScanCallback);
-
-                TextView page_header = findViewById(R.id.scanning_header);
-                page_header.setText("Devices found: " + adapter.getItemCount());
-
-                Button scan_button = findViewById(R.id.scan_button);
-                scan_button.setVisibility(View.VISIBLE);
-
-                RecyclerView deviceList = findViewById(R.id.device_list);
-                deviceList.setVisibility(View.VISIBLE);
-
-                isCommandBusy.set(false);
-                nextCommand();
-            }, ScanningActivity.SCAN_PERIOD);
-
-
-            ParcelUuid serviceUuid = ParcelUuid.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE);
-
-            ScanFilter scanFilter = new ScanFilter.Builder()
-                    .setServiceUuid(serviceUuid)
-                    .build();
-
-            List<ScanFilter> scanFilters = new ArrayList<>();
-            scanFilters.add(scanFilter);
-
-            ScanSettings scanSettings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                    .build();
-
-            try {
-                GlucoseMeterReaderApp.getBluetoothLeScanner().startScan(scanFilters, scanSettings, leScanCallback);
-            } catch (Exception e) {
-                Log.e("ScanningActivity", "Error starting scan", e);
-                isCommandBusy.set(false);
-                nextCommand();
+            if (isScanning.get()) {
+                stopScanner();
             }
 
+            TextView page_header = findViewById(R.id.scanning_header);
+            page_header.setText("Devices found: " + adapter.getItemCount());
+
+            Button scan_button = findViewById(R.id.scan_button);
+            scan_button.setVisibility(View.VISIBLE);
+
+            RecyclerView deviceList = findViewById(R.id.device_list);
+            deviceList.setVisibility(View.VISIBLE);
+
+        }, ScanningActivity.SCAN_PERIOD);
+
+
+        ParcelUuid serviceUuid = ParcelUuid.fromString(GlucoseConstants.UUID_GLUCOSE_SERVICE);
+
+        ScanFilter scanFilter = new ScanFilter.Builder()
+                .setServiceUuid(serviceUuid)
+                .build();
+
+        List<ScanFilter> scanFilters = new ArrayList<>();
+        scanFilters.add(scanFilter);
+
+        ScanSettings scanSettings = new ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build();
+
+        try {
+            if (GlucoseMeterReaderApp.getBluetoothLeScanner() != null) {
+                GlucoseMeterReaderApp.getBluetoothLeScanner().startScan(scanFilters, scanSettings, leScanCallback);
+                isScanning.set(true);
+            }
+        } catch (Exception e) {
+            Log.e("ScanningActivity", "Error starting scan", e);
+            isScanning.set(false);
         }
+
     }
-
-
 }
+
+
+

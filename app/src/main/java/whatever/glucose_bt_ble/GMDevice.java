@@ -1,27 +1,38 @@
 package whatever.glucose_bt_ble;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-public class GMDevice {
-    private final String id;
+class GMDevice {
+    private final String address;
     private final String name;
-    private final List<GMMeasurement> measurementList;
+    private List<GMMeasurement> measurements;
 
-    public GMDevice(String id, String name, List<GMMeasurement> measurementList) {
-        this.id = id;
+    GMDevice(String address, String name) {
+        this.address = address;
         this.name = name;
-        this.measurementList = measurementList;
     }
 
-    public String getId() {
-        return id;
+    GMDevice(String address, String name, List<GMMeasurement> measurements) {
+        this.address = address;
+        this.name = name;
+        this.measurements = measurements;
     }
 
-    public String getName() {
+    String getAddress() {
+        return address;
+    }
+
+    String getName() {
         return name;
     }
 
-    public List<GMMeasurement> getMeasurementList() {
-        return measurementList;
+    List<GMMeasurement> getMeasurements() {
+        return measurements;
+    }
+
+    void setMeasurements(List<GMMeasurement> measurements) {
+        this.measurements = Collections.unmodifiableList(new ArrayList<>(measurements));
     }
 }

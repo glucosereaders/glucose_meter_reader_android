@@ -3,22 +3,23 @@ package whatever.glucose_bt_ble;
 import java.util.ArrayList;
 import java.util.List;
 
-public class GMDeviceMeasurements {
+class GMDeviceMeasurements {
 
-    private List<GMDevice> deviceList = new ArrayList<>();
+    private final List<GMDevice> deviceList = new ArrayList<>();
 
-    public GMDeviceMeasurements() {
+    GMDeviceMeasurements() {
     }
 
-    public GMDeviceMeasurements(List<GMDevice> deviceList) {
-        this.deviceList = deviceList;
+    GMDeviceMeasurements(List<GMDevice> deviceList) {
+        setDeviceList(deviceList);
     }
 
-    public List<GMDevice> getDeviceList() {
+    List<GMDevice> getDeviceList() {
         return deviceList;
     }
 
-    public void setDeviceList(List<GMDevice> deviceList) {
-        this.deviceList = deviceList;
+    void setDeviceList(List<GMDevice> deviceList) {
+        this.deviceList.clear();
+        this.deviceList.addAll(deviceList);
     }
 }

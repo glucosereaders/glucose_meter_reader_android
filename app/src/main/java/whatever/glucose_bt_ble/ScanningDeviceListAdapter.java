@@ -16,8 +16,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.MyViewHolder> {
-    private final List<DeviceListAdapter.Device> deviceList = Collections.synchronizedList(new ArrayList<>());
+public class ScanningDeviceListAdapter extends RecyclerView.Adapter<ScanningDeviceListAdapter.MyViewHolder> {
+    private final List<ScanningDeviceListAdapter.Device> deviceList = Collections.synchronizedList(new ArrayList<>());
 
 
     private static class Device {
@@ -44,23 +44,23 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
     }
 
     public static class MyViewHolder extends RecyclerView.ViewHolder {
-        public final TextView itemTitle;
+        public final TextView deviceName;
         public final Button connectButton;
         public String deviceAddress;
 
         public MyViewHolder(View v) {
             super(v);
-            itemTitle = v.findViewById(R.id.item_title);
-            connectButton = v.findViewById(R.id.item_button);
+            deviceName = v.findViewById(R.id.connect_device_name);
+            connectButton = v.findViewById(R.id.connect_device_button);
         }
     }
 
 
     @NonNull
     @Override
-    public DeviceListAdapter.MyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+    public ScanningDeviceListAdapter.MyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
         View v = LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.list_item_layout, parent, false);
+                .inflate(R.layout.scanning_list_item, parent, false);
         return new MyViewHolder(v);
     }
 
@@ -71,7 +71,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
             name = "Unknown";
         }
         String address = deviceList.get(position).getDevice().getAddress();
-        holder.itemTitle.setText(name);
+        holder.deviceName.setText((position + 1) + ". " + name);
         holder.deviceAddress = address;
         boolean connected = deviceList.get(position).isConnected();
         if (!connected) {
@@ -99,6 +99,9 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.My
 
 
     public synchronized void addDevice(BluetoothDevice device, boolean connected) {
+        if (hasDevice(device.getAddress())) {
+            return;
+        }
         deviceList.add(new Device(device, connected));
         notifyItemInserted(deviceList.size() - 1);
     }

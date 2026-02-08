@@ -12,11 +12,12 @@
     <application
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/alaskan_malamute"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/alaskan_malamute"
         android:supportsRtl="true"
-        android:theme="@style/Theme.GlucoseMeterReader">
+        android:theme="@style/Theme.GlucoseMeterReader"
+        android:name=".GlucoseMeterReaderApp">
 
         <activity
             android:name=".MainActivity"
@@ -32,11 +33,15 @@
             android:name=".ScanningActivity"
             android:exported="false"/>
         <activity
-            android:name=".ExistingMeasurementsActivity"
-            android:exported="false"/>
-        <activity
             android:name=".ReadDeviceActivity"
             android:exported="false"/>
+        <activity
+            android:name=".SelectDeviceActivity"
+            android:exported="false"/>
+        <activity
+            android:name=".ViewAllRecordsActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"/>
 
     </application>
 

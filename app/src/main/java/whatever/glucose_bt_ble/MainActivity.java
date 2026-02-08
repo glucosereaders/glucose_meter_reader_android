@@ -2,10 +2,11 @@ package whatever.glucose_bt_ble;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.BluetoothLeScanner;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.LocusId;
 import android.content.pm.PackageManager;
@@ -27,11 +28,15 @@ import androidx.core.view.WindowCompat;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
+import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
 
@@ -39,19 +44,6 @@ public class MainActivity extends Activity {
     private static final int REQUEST_ACCESS_FINE_LOCATION = 2;
     private static final int REQUEST_ENABLE_LOCATION = 3;
 
-    private static final String MEASUREMENTS_FILENAME = "measurements.json";
-
-    private static boolean runWithBluetooth = false;
-
-    private boolean hasBluetoothLeFeature;
-    private boolean isBluetoothManagerAvailable;
-    private boolean isBluetoothAdaptorAvailable;
-    private boolean isBluetoothAdaptorEnabled;
-    private boolean isLocationEnabled;
-
-    protected boolean canScanDevices = false;
-    protected static boolean hasExistingMeasurements = false;
-    private boolean isBluetoothLeScannerAvailable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,20 +51,15 @@ public class MainActivity extends Activity {
 
         Log.d("MainActivity", "onCreate called");
 
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        // WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         setContentView(R.layout.startup);
 
-        initAndCheck();
+        //initAndCheck();
 
         setupStartButton();
     }
 
-    @Override
-    public void setLocusContext(@Nullable LocusId locusId, @Nullable Bundle bundle) {
-        super.setLocusContext(locusId, bundle);
-        Log.d("MainActivity", "setLocusContext called");
-    }
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState, @Nullable PersistableBundle persistentState) {
@@ -114,6 +101,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Log.d("MainActivity", "onResume called");
+
+
+
     }
 
     @Override
@@ -128,17 +118,7 @@ public class MainActivity extends Activity {
         Log.d("MainActivity", "onTopResumedActivityChanged called");
     }
 
-    private void initAndCheck() {
-//        Log.d("MainActivity", "initAndCheck called");
-        hasBluetoothLeFeature = hasBluetoothLeFeature();
-        isBluetoothManagerAvailable = isBluetoothManagerAvailable();
-        isBluetoothAdaptorAvailable = isBluetoothAdaptorAvailable();
-        isBluetoothAdaptorEnabled = isBluetoothAdaptorEnabled();
-        isBluetoothLeScannerAvailable = isBluetoothLeScannerAvailable();
-        isLocationEnabled = isLocationEnabled();
-        hasExistingMeasurements = hasExistingMeasurements();
-        runWithBluetooth = hasBluetoothLeFeature && isBluetoothManagerAvailable && isBluetoothAdaptorAvailable;
-    }
+
 
 
     private void setupStartButton() {
@@ -148,7 +128,7 @@ public class MainActivity extends Activity {
 
         start_button.setOnClickListener(v -> {
 
-            if (runWithBluetooth) {
+            if (GlucoseMeterReaderApp.runWithBluetooth) {
                 checkPermissions();
             } else {
                 setupMain();
@@ -162,24 +142,20 @@ public class MainActivity extends Activity {
 
         setContentView(R.layout.main);
 
-        canScanDevices = true;
-        hasExistingMeasurements = true;
-
-
-        if (canScanDevices) {
+        if (GlucoseMeterReaderApp.canScanDevices) {
             setupScanButton();
         } else {
             disableScanButton();
         }
 
-        if (hasExistingMeasurements) {
+        if (GlucoseMeterReaderApp.hasExistingMeasurements) {
             setupReadButton();
         } else {
             disableReadButton();
         }
 
         // TODO: improve
-        if (!canScanDevices || !hasExistingMeasurements) {
+        if (!GlucoseMeterReaderApp.canScanDevices || !GlucoseMeterReaderApp.hasExistingMeasurements) {
             TextView statusText = findViewById(R.id.status_text);
             String status = getStatus();
             statusText.setText(status);
@@ -202,7 +178,7 @@ public class MainActivity extends Activity {
         Button read_button = findViewById(R.id.read_button);
 
         read_button.setOnClickListener(v -> {
-            Intent intent = new Intent(MainActivity.this, ExistingMeasurementsActivity.class);
+            Intent intent = new Intent(MainActivity.this, SelectDeviceActivity.class);
             startActivity(intent);
         });
     }
@@ -223,115 +199,17 @@ public class MainActivity extends Activity {
 
 
 
-    private boolean isBluetoothAdaptorAvailable() {
-        //Log.d("MainActivity", "isBluetoothAdaptorAvailable called");
-
-        final BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-
-        if (bluetoothManager == null) {
-            Log.d("MainActivity", "BluetoothManager not available");
-            return false;
-        }
-
-        GlucoseMeterReaderApp.setBluetoothAdapter(bluetoothManager.getAdapter());
-
-        if (GlucoseMeterReaderApp.getBluetoothAdapter() == null) {
-            Log.d("MainActivity", "BluetoothAdapter not available");
-            return false;
-        }
-
-        Log.d("MainActivity", "BluetoothAdapter available");
-        return true;
-    }
-
-    private boolean hasBluetoothLeFeature() {
-        //Log.d("MainActivity", "hasBluetoothLeFeature called");
-
-        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
-            Log.d("MainActivity", "Bluetooth LE feature not available");
-            return false;
-        }
-
-        Log.d("MainActivity", "Bluetooth LE feature available");
-        return true;
-    }
-
-    private boolean isBluetoothManagerAvailable() {
-        //Log.d("MainActivity", "isBluetoothManagerAvailable called");
-
-        final BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-
-        if (bluetoothManager == null) {
-            Log.d("MainActivity", "BluetoothManager not available");
-            return false;
-        }
-
-        Log.d("MainActivity", "BluetoothManager available");
-        return true;
-    }
-
-    private boolean isBluetoothAdaptorEnabled() {
-        //Log.d("MainActivity", "isBluetoothAdaptorEnabled called");
-
-        if (GlucoseMeterReaderApp.getBluetoothAdapter() == null) {
-            Log.d("MainActivity", "BluetoothAdapter not available");
-            return false;
-        }
-
-        Log.d("MainActivity", "BluetoothAdapter " + (GlucoseMeterReaderApp.getBluetoothAdapter().isEnabled() ? "" : "not ") + "enabled");
-        return GlucoseMeterReaderApp.getBluetoothAdapter().isEnabled();
-    }
-
-    private boolean isBluetoothLeScannerAvailable() {
-        //Log.d("MainActivity", "isBluetoothLeScannerAvailable called");
-
-        GlucoseMeterReaderApp.setBluetoothLeScanner(GlucoseMeterReaderApp.getBluetoothAdapter().getBluetoothLeScanner());
-
-        if (GlucoseMeterReaderApp.getBluetoothLeScanner() == null) {
-            Log.d("MainActivity", "Bluetooth LE scanner not available");
-            return false;
-        }
-
-        Log.d("MainActivity", "Bluetooth LE scanner available");
-        return true;
-    }
-
-
-    private boolean isLocationEnabled() {
-        //Log.d("MainActivity", "isLocationEnabled called");
-
-        LocationManager locationManager = (LocationManager) this.getSystemService(Context.LOCATION_SERVICE);
-        boolean gps_enabled = false;
-        boolean network_enabled = false;
-
-        try {
-            gps_enabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
-        } catch (Exception ignored) {
-        }
-
-        try {
-            network_enabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
-        } catch (Exception ignored) {
-        }
-
-        boolean enabled = gps_enabled || network_enabled;
-
-        Log.d("MainActivity", "Location " + (enabled ? "" : "not ") + "enabled");
-
-        return enabled;
-    }
-
     private void checkPermissions() {
         //Log.d("MainActivity", "checkPermissions called");
 
-        if (!isBluetoothAdaptorEnabled) {
+        if (!GlucoseMeterReaderApp.isBluetoothAdaptorEnabled) {
             // request bluetooth turned on
             Log.d("MainActivity", "Bluetooth not turned on");
             requestEnableBluetooth();
             return;
         }
 
-        if (!isLocationEnabled) {
+        if (!GlucoseMeterReaderApp.isLocationEnabled) {
             // request location turned on
             Log.d("MainActivity", "Location is not turned on");
             requestEnableLocation();
@@ -342,7 +220,7 @@ public class MainActivity extends Activity {
             requestFineLocationPermission();
         } else {
             Log.d("MainActivity", "Bluetooth permissions granted");
-            canScanDevices = true;
+            GlucoseMeterReaderApp.canScanDevices = true;
             setupMain();
         }
     }
@@ -377,32 +255,33 @@ public class MainActivity extends Activity {
         if (requestCode == REQUEST_ENABLE_BT) {
             if (resultCode == Activity.RESULT_OK) {
                 Log.d("MainActivity", "Enable Bluetooth result: OK");
-                isBluetoothAdaptorEnabled = isBluetoothAdaptorEnabled();
-                isBluetoothLeScannerAvailable = isBluetoothLeScannerAvailable();
+                GlucoseMeterReaderApp.isBluetoothAdaptorEnabled = GlucoseMeterReaderApp.isBluetoothAdaptorEnabled();
+                GlucoseMeterReaderApp.isBluetoothLeScannerAvailable = GlucoseMeterReaderApp.isBluetoothLeScannerAvailable();
                 checkPermissions();
             } else if (resultCode == Activity.RESULT_CANCELED) {
                 Log.d("MainActivity", "Enable Bluetooth result: Cancel");
-                canScanDevices = false;
+                GlucoseMeterReaderApp.canScanDevices = false;
                 setupMain();
             } else {
+                // TODO: handle errors gracefully
                 Log.e("MainActivity", "Error: Enable Bluetooth result: " + resultCode);
-                finish();
+                finishAffinity();
             }
         } else if (requestCode == REQUEST_ENABLE_LOCATION) {
             //Log.d("MainActivity", "Enable request location returned. Location enabled: " + isLocationEnabled());
-            isLocationEnabled = isLocationEnabled();
+            GlucoseMeterReaderApp.isLocationEnabled = GlucoseMeterReaderApp.isLocationEnabled(getApplicationContext());
 
-            if (isLocationEnabled) {
+            if (GlucoseMeterReaderApp.isLocationEnabled) {
                 Log.d("MainActivity", "Enable Location result: OK");
                 checkPermissions();
             } else {
                 Log.d("MainActivity", "Enable Location result: Cancel");
-                canScanDevices = false;
+                GlucoseMeterReaderApp.canScanDevices = false;
                 setupMain();
             }
         } else {
             Log.e("MainActivity", "Error: Unknown request code received: " + requestCode);
-            finish();
+            finishAffinity();
         }
     }
 
@@ -417,23 +296,23 @@ public class MainActivity extends Activity {
             if (permissions.length != 1) {
                 Log.e("MainActivity", "Error: Unexpected # of permissions: " + permissions.length);
 //                Toast.makeText(this, "Unexpected # of permissions: " + permissions.length, Toast.LENGTH_LONG).show();
-                finish();
+                finishAffinity();
                 return;
             }
 
             if (!permissions[0].equals(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 Log.e("MainActivity", "Error: Unexpected permission: " + permissions[0]);
 //                Toast.makeText(this, "Unexpected permission: " + permissions[0], Toast.LENGTH_LONG).show();
-                finish();
+                finishAffinity();
                 return;
             }
 
             if (grantResults[0] != PackageManager.PERMISSION_GRANTED) {
                 Log.d("MainActivity", "No permission to use BLE");
-                canScanDevices = false;
+                GlucoseMeterReaderApp.canScanDevices = false;
             } else {
                 Log.d("MainActivity", "Permission granted to use BLE");
-                canScanDevices = true;
+                GlucoseMeterReaderApp.canScanDevices = true;
             }
 
             setupMain();
@@ -441,7 +320,7 @@ public class MainActivity extends Activity {
         } else {
             Log.e("MainActivity", "Error: Unexpected request code: " + requestCode);
   //          Toast.makeText(this, "Unexpected request code: " + requestCode, Toast.LENGTH_LONG).show();
-            finish();
+            finishAffinity();
         }
     }
 
@@ -453,7 +332,7 @@ public class MainActivity extends Activity {
 
         StringBuilder statusStringBuilder = new StringBuilder();
 
-        if (!canScanDevices) {
+        if (!GlucoseMeterReaderApp.canScanDevices) {
             statusStringBuilder.append("Can't scan for BLE devices: ");
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Features not supported for this phone/device or permissions not granted");
@@ -462,19 +341,19 @@ public class MainActivity extends Activity {
             statusStringBuilder.append("Details:");
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth LE feature supported: ");
-            statusStringBuilder.append(hasBluetoothLeFeature);
+            statusStringBuilder.append(GlucoseMeterReaderApp.hasBluetoothLeFeature);
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth Manager available: ");
-            statusStringBuilder.append(isBluetoothManagerAvailable);
+            statusStringBuilder.append(GlucoseMeterReaderApp.isBluetoothManagerAvailable);
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth Adaptor available: ");
-            statusStringBuilder.append(isBluetoothAdaptorAvailable);
+            statusStringBuilder.append(GlucoseMeterReaderApp.isBluetoothAdaptorAvailable);
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth Adaptor enabled: ");
-            statusStringBuilder.append(isBluetoothAdaptorEnabled);
+            statusStringBuilder.append(GlucoseMeterReaderApp.isBluetoothAdaptorEnabled);
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Location service enabled: ");
-            statusStringBuilder.append(isLocationEnabled);
+            statusStringBuilder.append(GlucoseMeterReaderApp.isLocationEnabled);
             statusStringBuilder.append(newline);
             statusStringBuilder.append("Bluetooth LE permissions allowed: ");
             statusStringBuilder.append(hasAccessFineLocationPermission());
@@ -482,44 +361,13 @@ public class MainActivity extends Activity {
             statusStringBuilder.append(newline);
         }
 
-        if (!hasExistingMeasurements) {
+        if (!GlucoseMeterReaderApp.hasExistingMeasurements) {
             statusStringBuilder.append("No existing measurements stored");
             statusStringBuilder.append(newline);
         }
 
         return statusStringBuilder.toString();
     }
-
-
-    private boolean hasExistingMeasurements() {
-
-        //Log.d("MainActivity", "hasExistingMeasurements called");
-
-        Path path = Paths.get(this.getFilesDir() + "/" + MEASUREMENTS_FILENAME);
-
-        if (!Files.exists(path) || !Files.isReadable(path) || !Files.isWritable(path) || !Files.isRegularFile(path)) {
-            Log.d("MainActivity", "Existing measurements not found. File not present or available: " + path.toString());
-            return false;
-        }
-
-        try (Reader reader = Files.newBufferedReader(path)) {
-            Gson gson = new GsonBuilder().setPrettyPrinting().create();
-            GMDeviceMeasurements measurements = gson.fromJson(reader, GMDeviceMeasurements.class);
-
-            if (measurements == null || measurements.getDeviceList() == null || measurements.getDeviceList().isEmpty()) {
-                return false;
-            }
-
-            Log.d("MainActivity", "Existing measurements found. Read devices: " + measurements.getDeviceList().size());
-        } catch (IOException e) {
-            // TODO: handle exception robustly
-            Log.e("MainActivity", "Failed to read from file", e);
-            return false;
-        }
-
-        return true;
-    }
-
 
 
 

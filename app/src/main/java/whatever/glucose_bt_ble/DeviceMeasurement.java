@@ -1,13 +1,15 @@
 package whatever.glucose_bt_ble;
 
+import androidx.annotation.NonNull;
+
 import java.time.LocalDateTime;
 
 public class DeviceMeasurement {
 
-    private int seqNo;
-    private LocalDateTime timestamp;
-    private float glucoseConcentration;
-    private boolean recordIncludesContextInformation;
+    private final int seqNo;
+    private final LocalDateTime timestamp;
+    private final float glucoseConcentration;
+    private final boolean recordIncludesContextInformation;
 
     public DeviceMeasurement(int seqNo, LocalDateTime timestamp, float glucoseConcentration, boolean recordIncludesContextInformation) {
         this.seqNo = seqNo;
@@ -32,6 +34,7 @@ public class DeviceMeasurement {
         return recordIncludesContextInformation;
     }
 
+    @NonNull
     @Override
     public String toString() {
         return "DeviceMeasurement{" +

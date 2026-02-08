@@ -9,6 +9,7 @@ import static android.bluetooth.BluetoothDevice.DEVICE_TYPE_LE;
 import static android.bluetooth.BluetoothDevice.DEVICE_TYPE_UNKNOWN;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
@@ -25,19 +26,43 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
+import android.widget.Button;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.lifecycle.ViewModelStore;
+import androidx.lifecycle.ViewModelStoreOwner;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.w3c.dom.Text;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
-public class ReadDeviceActivity extends Activity {
+public class ReadDeviceActivity extends Activity implements ViewModelStoreOwner {
 
 
     private static final long DEVICE_MESSAGE_DELAY = 500;
@@ -58,16 +83,15 @@ public class ReadDeviceActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private DeviceMeasurement firstRecord = null;
-    private DeviceMeasurement lastRecord = null;
-    private final List<DeviceMeasurement> allRecords = new ArrayList<>();
-
     private boolean requestedNumberOfRecords = false;
     private boolean requestedFirstRecord = false;
     private boolean requestedLastRecord = false;
     private boolean requestedAllRecords = false;
 
+    private DeviceRecordsViewModel model = null;
+    private ViewModelStore viewModelStore;
 
+    private StatusListAdapter adapter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,9 +99,12 @@ public class ReadDeviceActivity extends Activity {
 
         Log.d("ReadDeviceActivity", "onCreate called");
 
-        setContentView(R.layout.read_device_activity);
+        setContentView(R.layout.read_device);
 
         device = getIntent().getParcelableExtra("selected_device");
+
+        model = new ViewModelProvider(this).get(DeviceRecordsViewModel.class);
+
     }
 
 
@@ -86,6 +113,11 @@ public class ReadDeviceActivity extends Activity {
         super.onResume();
 
         Log.d("ReadDeviceActivity", "onResume called");
+
+        TextView deviceName = findViewById(R.id.selected_device_name);
+        deviceName.setText(device.getName());
+
+        initStatusList();
 
         //checkDevice(device);
 
@@ -103,6 +135,221 @@ public class ReadDeviceActivity extends Activity {
         } else if (device.getBondState() == BOND_BONDED) {
             readCharacteristics();
         }
+
+        Button viewButton = findViewById(R.id.view_button);
+        viewButton.setOnClickListener(v -> {
+            Intent intent = new Intent(ReadDeviceActivity.this, ViewAllRecordsActivity.class);
+            startActivity(intent);
+        });
+
+        Button storeButton = findViewById(R.id.store_button);
+        storeButton.setOnClickListener(v -> {
+            storeRecords();
+        });
+
+    }
+
+    private void initStatusList() {
+
+        RecyclerView recyclerView = findViewById(R.id.status_list);
+
+        recyclerView.setLayoutManager(new LinearLayoutManager(this));
+
+        adapter = new StatusListAdapter();
+        recyclerView.setAdapter(adapter);
+    }
+
+    private void storeRecords() {
+
+        Log.d("ReadDeviceActivity", "storeRecords called");
+
+        boolean fileExists = GlucoseMeterReaderApp.hasExistingMeasurementsFile(getApplication());
+
+        if (!fileExists) {
+            Log.d("ReadDeviceActivity", "No measurements file found");
+
+            writeMeasurementsToNewFile();
+            Toast.makeText(this, "Measurements stored", Toast.LENGTH_LONG).show();
+
+
+        } else {
+            Log.d("ReadDeviceActivity", "Measurements file found");
+
+            boolean measurementsExist = GlucoseMeterReaderApp.hasExistingMeasurements(getApplication(), device.getAddress());
+
+            if (measurementsExist) {
+                Log.d("ReadDeviceActivity", "Measurements already exist");
+
+                AlertDialog.Builder builder = new AlertDialog.Builder(this);
+
+                builder.setTitle("Confirm Action");
+                builder.setMessage("Existing measurements are stored for this device. You can merge or overwrite the measurements.");
+
+                builder.setPositiveButton("Merge", (dialog, which) -> {
+                    mergeMeasurementsToFile();
+                    dialog.dismiss();
+                    Toast.makeText(this, "Merge button clicked", Toast.LENGTH_LONG).show();
+                });
+
+                builder.setNeutralButton("Overwrite", (dialog, which) -> {
+                    overwriteMeasurementsToFile();
+                    dialog.dismiss();
+                    Toast.makeText(this, "Overwrite button clicked", Toast.LENGTH_LONG).show();
+                });
+
+
+                builder.setNegativeButton("Cancel", (dialog, which) -> {
+                    dialog.dismiss();
+                    Toast.makeText(this, "Cancel button clicked", Toast.LENGTH_LONG).show();
+                });
+
+                AlertDialog dialog = builder.create();
+                dialog.show();
+
+                return;
+            }
+
+            Log.d("ReadDeviceActivity", "Measurements do not exist");
+            writeMeasurementsToFile();
+            Log.d("ReadDeviceActivity", "Measurements written to file");
+
+
+        }
+
+
+    }
+
+    private void writeMeasurementsToFile() {
+
+        Log.d("ReadDeviceActivity", "writeMeasurementsToFile called");
+
+
+        GMDeviceMeasurements storedDeviceMeasurements = GlucoseMeterReaderApp.getStoredMeasurements(getApplication());
+        GMDeviceMeasurements newDeviceMeasurements = getMeasurements();
+        storedDeviceMeasurements.getDeviceList().add(newDeviceMeasurements.getDeviceList().get(0));
+
+
+        Path path = Paths.get(this.getFilesDir() + "/" + GlucoseMeterReaderApp.MEASUREMENTS_FILENAME);
+
+        try (Writer writer = Files.newBufferedWriter(path)) {
+            GlucoseMeterReaderApp.gson.toJson(storedDeviceMeasurements, writer);
+            writer.close();
+            Toast.makeText(this, "Measurements stored", Toast.LENGTH_LONG).show();
+        } catch (IOException e) {
+            Log.e("ReadDeviceActivity", "Failed to write to file", e);
+
+        }
+    }
+
+    private void overwriteMeasurementsToFile() {
+
+        Log.d("ReadDeviceActivity", "overwriteMeasurementsToFile called");
+
+        GMDeviceMeasurements storedDeviceMeasurements = GlucoseMeterReaderApp.getStoredMeasurements(getApplication());
+        GMDeviceMeasurements newDeviceMeasurements = getMeasurements();
+
+        // Remove old measurements for this device
+        storedDeviceMeasurements.getDeviceList().removeIf(d -> d.getAddress().equals(device.getAddress()));
+
+        // Add new measurements for this device
+        storedDeviceMeasurements.getDeviceList().add(newDeviceMeasurements.getDeviceList().get(0));
+
+        Path path = Paths.get(this.getFilesDir() + "/" + GlucoseMeterReaderApp.MEASUREMENTS_FILENAME);
+
+        try (Writer writer = Files.newBufferedWriter(path)) {
+            GlucoseMeterReaderApp.gson.toJson(storedDeviceMeasurements, writer);
+            writer.close();
+            Log.d("ReadDeviceActivity", "Measurements overwritten to file for device: " + device.getAddress());
+
+            Toast.makeText(this, "Measurements stored", Toast.LENGTH_LONG).show();
+        } catch (IOException e) {
+            Log.e("ReadDeviceActivity", "Failed to write to file", e);
+
+        }
+    }
+
+
+    private void mergeMeasurementsToFile() {
+
+        Log.d("ReadDeviceActivity", "mergeMeasurementsToFile called");
+
+        GMDeviceMeasurements storedDeviceMeasurements = GlucoseMeterReaderApp.getStoredMeasurements(getApplication());
+        GMDeviceMeasurements newDeviceMeasurements = getMeasurements();
+
+        int countOldMeasurements = storedDeviceMeasurements.getDeviceList().stream()
+                .filter(d -> d.getAddress().equals(device.getAddress()))
+                .findFirst()
+                .map(GMDevice::getMeasurements)
+                .map(Collection::size)
+                .orElse(0);
+
+        int countNewMeasurements = newDeviceMeasurements.getDeviceList().get(0).getMeasurements().size();
+
+        // Read all stored measurements for device
+        Set<GMMeasurement> allMeasurements = storedDeviceMeasurements.getDeviceList()
+                .stream()
+                .filter(d -> d.getAddress().equals(device.getAddress()))
+                .map(GMDevice::getMeasurements)
+                .flatMap(Collection::stream)
+                .collect(Collectors.toSet());
+
+        // Add all new measurements for device
+        allMeasurements.addAll(newDeviceMeasurements.getDeviceList().get(0).getMeasurements());
+
+        // Replace all measurements for this device
+        storedDeviceMeasurements.getDeviceList().stream().filter(d -> d.getAddress().equals(device.getAddress()))
+                .forEach(d -> d.setMeasurements(new ArrayList<>(allMeasurements)));
+
+        int countMergedMeasurements = storedDeviceMeasurements.getDeviceList().stream()
+                .filter(d -> d.getAddress().equals(device.getAddress()))
+                .findFirst()
+                .map(GMDevice::getMeasurements)
+                .map(Collection::size)
+                .orElse(0);
+
+        Log.d("ReadDeviceActivity", "count old measurements: " + countOldMeasurements);
+        Log.d("ReadDeviceActivity", "count new measurements: " + countNewMeasurements);
+        Log.d("ReadDeviceActivity", "count merged measurements: " + countMergedMeasurements);
+
+        Path path = Paths.get(this.getFilesDir() + "/" + GlucoseMeterReaderApp.MEASUREMENTS_FILENAME);
+
+        try (Writer writer = Files.newBufferedWriter(path)) {
+            GlucoseMeterReaderApp.gson.toJson(storedDeviceMeasurements, writer);
+            writer.close();
+            Toast.makeText(this, "Measurements stored", Toast.LENGTH_LONG).show();
+        } catch (IOException e) {
+            Log.e("ReadDeviceActivity", "Failed to write to file", e);
+
+        }
+    }
+
+
+    private void writeMeasurementsToNewFile() {
+
+        Log.d("ReadDeviceActivity", "writeMeasurementsToNewFile called");
+
+        Path path = Paths.get(this.getFilesDir() + "/" + GlucoseMeterReaderApp.MEASUREMENTS_FILENAME);
+
+        try (Writer writer = Files.newBufferedWriter(path)) {
+            GlucoseMeterReaderApp.gson.toJson(getMeasurements(), writer);
+            writer.close();
+        } catch (IOException e) {
+            Log.e("ReadDeviceActivity", "Failed to write to file", e);
+
+        }
+
+    }
+
+
+    private GMDeviceMeasurements getMeasurements() {
+        Log.d("ReadDeviceActivity", "getMeasurements called");
+
+        List<GMMeasurement> gmMeasurementList = GlucoseMeterReaderApp.allRecords;
+        gmMeasurementList.sort(Comparator.comparing(GMMeasurement::getTs));
+        GMDevice gmdevice = new GMDevice(device.getAddress(), device.getName(), gmMeasurementList);
+        List<GMDevice> gmDeviceList = new ArrayList<>();
+        gmDeviceList.add(gmdevice);
+        return new GMDeviceMeasurements(gmDeviceList);
 
     }
 
@@ -130,9 +377,7 @@ public class ReadDeviceActivity extends Activity {
     private void readCharacteristics() {
         Log.d("ReadDeviceActivity", "readCharacteristics called");
 
-        handler.post(() -> {
-            enqueueCommand(connectGattRunnable);
-        });
+        handler.post(() -> enqueueCommand(connectGattRunnable));
     }
 
 
@@ -164,9 +409,7 @@ public class ReadDeviceActivity extends Activity {
 
     private void resetQueue() {
         Log.d("ReadDeviceActivity", "Thread: " + Thread.currentThread().getName());
-        handler.post(() -> {
-            commandQueue.clear();
-        });
+        handler.post(commandQueue::clear);
     }
 
 
@@ -269,6 +512,22 @@ public class ReadDeviceActivity extends Activity {
         }
     };
 
+    public BluetoothGattCharacteristic getGlucoseCharacteristic() {
+        return glucoseCharacteristic;
+    }
+
+    public void setGlucoseCharacteristic(BluetoothGattCharacteristic glucoseCharacteristic) {
+        this.glucoseCharacteristic = glucoseCharacteristic;
+    }
+
+    @NonNull
+    @Override
+    public ViewModelStore getViewModelStore() {
+        if (viewModelStore == null) {
+            viewModelStore = new ViewModelStore();
+        }
+        return viewModelStore;
+    }
 
     private class CheckCharacteristicsDeviceBluetoothGattCallback extends BluetoothGattCallback {
 
@@ -281,6 +540,7 @@ public class ReadDeviceActivity extends Activity {
                 gatt.requestMtu(517);
                 // successfully connected to the GATT Server
                 handler.post(() -> {
+                    adapter.addStatus("Connected");
                     isCommandBusy.set(false);
                     enqueueCommand(discoverServicesRunnable);
                 });
@@ -294,6 +554,7 @@ public class ReadDeviceActivity extends Activity {
                 // disconnected from the GATT Server
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "disconnected state: " + newState);
                 handler.post(() -> {
+                    adapter.addStatus("Disconnected");
                     isCommandBusy.set(false);
                     enqueueCommand(closeGATTRunnable);
                 });
@@ -362,6 +623,7 @@ public class ReadDeviceActivity extends Activity {
                     Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "Required characteristics not found");
                 } else {
                     handler.post(() -> {
+                        adapter.addStatus("Starting comms with device");
                         enqueueCommand(readGlucoseFeatureRunnable);
                         enqueueCommand(indicateRACPRunnable);
                         enqueueCommand(notifyMeasurementRunnable);
@@ -392,9 +654,7 @@ public class ReadDeviceActivity extends Activity {
                 });
             } else {
                 Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onDescriptorWrite fail");
-                handler.post(() -> {
-                    isCommandBusy.set(false);
-                });
+                handler.post(() -> isCommandBusy.set(false));
                 fail();
             }
         }
@@ -455,10 +715,12 @@ public class ReadDeviceActivity extends Activity {
                         fail();
                     }
                     if (values[0] == GlucoseConstants.OP_CODE_NUMBER_OF_STORED_RECORDS_RESPONSE && values[1] == 0) {
-                        numberOfRecordsStored = values[2] + (values[3] << 8);
+                        GlucoseMeterReaderApp.numberOfRecordsStored = values[2] + (values[3] << 8);
+
                         Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - # records: " + numberOfRecordsStored);
                         requestedNumberOfRecords = false;
                         handler.post(() -> {
+                            adapter.addStatus("Found " + GlucoseMeterReaderApp.numberOfRecordsStored  + " records");
                             isCommandBusy.set(false);
                             nextCommand();
                         });
@@ -472,9 +734,13 @@ public class ReadDeviceActivity extends Activity {
                     if (values[2] == 1 && values[3] == 1) {
                         if (requestedAllRecords) {
                             Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - RecordAccessControlPointCharacteristicUUID - read all records: success");
+                            //model.setDeviceRecords(allRecords);
                             requestedAllRecords = false;
                             handler.post(() -> {
-                                setText();
+                                adapter.addStatus("Read all records");
+                                ConstraintLayout buttonRow = findViewById(R.id.button_row);
+                                buttonRow.setVisibility(View.VISIBLE);
+                                //setText();
                                 enqueueCommand(disconnectGATTRunnable);
                                 enqueueCommand(closeGATTRunnable);
                                 isCommandBusy.set(false);
@@ -514,11 +780,22 @@ public class ReadDeviceActivity extends Activity {
             } else if (characteristic.getUuid().toString().equals(GlucoseConstants.UUID_GLUCOSE_MEASUREMENT_CHARACTERISTIC)) {
                 Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurement characteristic");
                 if (requestedAllRecords) {
-                    allRecords.add(parseRecord(characteristic.getValue()));
+                    GlucoseMeterReaderApp.allRecords.add(parseRecord(characteristic.getValue()));
                 } else if (requestedFirstRecord) {
-                    firstRecord = parseRecord(characteristic.getValue());
+                    GlucoseMeterReaderApp.firstRecord = parseRecord(characteristic.getValue());
+                    handler.post(() -> {
+                        adapter.addStatus("Found first record");
+                    });
                 } else if (requestedLastRecord) {
-                    lastRecord = parseRecord(characteristic.getValue());
+                    GlucoseMeterReaderApp.lastRecord = parseRecord(characteristic.getValue());
+                    handler.post(() -> {
+                        adapter.addStatus("Found last record");
+                        TextView lastMeasurement = findViewById(R.id.last_measurement);
+                        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+                        String formatDateTime = GlucoseMeterReaderApp.lastRecord.getTs().format(formatter);
+                        lastMeasurement.setText("Last measurement: \r\n" + formatDateTime + "\r\n" + roundFloat(GlucoseMeterReaderApp.lastRecord.getVal()) + " mmol/L");
+                        lastMeasurement.setVisibility(View.VISIBLE);
+                    });
                 } else {
                     Log.e("CheckCharacteristicsDeviceBluetoothGattCallback", "onCharacteristicChanged - GlucoseMeasurement characteristic - error: " + Arrays.toString(characteristic.getValue()));
                     fail();
@@ -541,8 +818,8 @@ public class ReadDeviceActivity extends Activity {
         int lo = value[0] & 0xFF;
         int hi = value[1] & 0xFF;
 
-        boolean lowBatteryDetectionDuringMeasurement  = (lo & 1) == 1;
-        boolean sensorMalfunctionDetection  = (lo & 2) == 2;
+        boolean lowBatteryDetectionDuringMeasurement = (lo & 1) == 1;
+        boolean sensorMalfunctionDetection = (lo & 2) == 2;
         boolean sensorSampleSize = (lo & 4) == 4;
         boolean sensorStripInsertionErrorDetection = (lo & 8) == 8;
         boolean sensorStripTypeErrorDetection = (lo & 16) == 16;
@@ -564,7 +841,7 @@ public class ReadDeviceActivity extends Activity {
         finish();
     }
 
-    private DeviceMeasurement parseRecord(byte[] data) {
+    private GMMeasurement parseRecord(byte[] data) {
         int flags = data[0] & 0xFF;
 
         boolean timeOffsetFieldPresent = (flags & 1) == 1;
@@ -593,7 +870,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "flags: " + flags + ", seqNo: " + seqNo + ", date/time: " + timestamp.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) + ", value: " + glucoseConcentration);
         Log.d("CheckCharacteristicsDeviceBluetoothGattCallback", "flags: timeOffsetFieldPresent = " + timeOffsetFieldPresent + ", glucoseConcentrationAndTypeSampleLocationPresent = " + glucoseConcentrationAndTypeSampleLocationPresent + ", glucoseConcentrationInUnitsOfMolPerL = " + glucoseConcentrationInUnitsOfMolPerL + ", sensorStatusAnnunciationIncluded = " + sensorStatusAnnunciationIncluded + ", includesContextualInformation = " + includesContextualInformation);
 
-        return new DeviceMeasurement(seqNo, timestamp, glucoseConcentration, includesContextualInformation);
+        return new GMMeasurement(seqNo, timestamp, glucoseConcentration, includesContextualInformation ? "maybe" : "");
     }
 
 
@@ -672,7 +949,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("indicateRACPRunnable", "isCommandBusy: " + isCommandBusy);
 
         try {
-           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
         } catch (InterruptedException e) {
             // Handle the exception if the thread is interrupted
             Thread.currentThread().interrupt(); // Restore the interrupted status
@@ -704,7 +981,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("notifyMeasurementRunnable", "isCommandBusy: " + isCommandBusy);
 
         try {
-           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
         } catch (InterruptedException e) {
             // Handle the exception if the thread is interrupted
             Thread.currentThread().interrupt(); // Restore the interrupted status
@@ -733,7 +1010,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("notifyMeasurementContextRunnable", "isCommandBusy: " + isCommandBusy);
 
         try {
-           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
         } catch (InterruptedException e) {
             // Handle the exception if the thread is interrupted
             Thread.currentThread().interrupt(); // Restore the interrupted status
@@ -764,7 +1041,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("requestNumberOfRecordsRunnable", "isCommandBusy: " + isCommandBusy);
 
         try {
-           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
         } catch (InterruptedException e) {
             // Handle the exception if the thread is interrupted
             Thread.currentThread().interrupt(); // Restore the interrupted status
@@ -786,13 +1063,13 @@ public class ReadDeviceActivity extends Activity {
         Log.d("requestNumberOfRecordsRunnable", "run finished");
     };
 
-    Runnable requestAllRecordsRunnable = () -> {
+    final Runnable requestAllRecordsRunnable = () -> {
         Log.d("requestAllRecordsRunnable", "run called");
         Log.d("requestAllRecordsRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("requestAllRecordsRunnable", "isCommandBusy: " + isCommandBusy);
 
         try {
-           TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
+            TimeUnit.MILLISECONDS.sleep(DEVICE_MESSAGE_DELAY); // Pauses for 1 second
         } catch (InterruptedException e) {
             // Handle the exception if the thread is interrupted
             Thread.currentThread().interrupt(); // Restore the interrupted status
@@ -808,7 +1085,10 @@ public class ReadDeviceActivity extends Activity {
             fail();
         }
 
+        GlucoseMeterReaderApp.allRecords.clear();
+
         requestedAllRecords = true;
+        adapter.addStatus("Reading all records");
 
         Log.d("requestAllRecordsRunnable", "isCommandBusy: " + isCommandBusy);
         Log.d("requestAllRecordsRunnable", "run finished");
@@ -872,7 +1152,7 @@ public class ReadDeviceActivity extends Activity {
         Log.d("requestFirstRecordRunnable", "run finished");
     };
 
-    final Runnable readGlucoseFeatureRunnable= () -> {
+    final Runnable readGlucoseFeatureRunnable = () -> {
         Log.d("readGlucoseFeatureRunnable", "run called");
         Log.d("readGlucoseFeatureRunnable", "Thread: " + Thread.currentThread().getName());
         Log.d("readGlucoseFeatureRunnable", "isCommandBusy: " + isCommandBusy);
@@ -901,27 +1181,38 @@ public class ReadDeviceActivity extends Activity {
     };
 
     private void setText() {
-        TextView statusText = findViewById(R.id.whatever);
+        TextView statusText = findViewById(R.id.read_status);
         String status = getStatus();
         statusText.setText(status);
         TextView lastMeasurement = findViewById(R.id.last_measurement);
-        lastMeasurement.setText("Last measurement: " + Float.toString(lastRecord.getGlucoseConcentration()));
+        lastMeasurement.setText("Last measurement: " + GlucoseMeterReaderApp.lastRecord.getVal());
     }
 
     private String getStatus() {
 
         String nl = "\n";
-        StringBuilder sb = new StringBuilder();
-        sb.append("Status: ");
-        sb.append(nl);
-        sb.append("Number of records found: " + numberOfRecordsStored);
-        sb.append(nl);
-        sb.append("First record: " + firstRecord);
-        sb.append(nl);
-        sb.append("Last record: " + lastRecord);
-        sb.append(nl);
-        return sb.toString();
+        return "Status: " +
+                nl +
+                "Number of records found: " + GlucoseMeterReaderApp.numberOfRecordsStored +
+                nl +
+                "First record: " + GlucoseMeterReaderApp.firstRecord +
+                nl +
+                "Last record: " + GlucoseMeterReaderApp.lastRecord +
+                nl;
     }
 
+
+    private static float roundFloat(Float value) {
+        int decimalPlaces = 2;
+
+        // Convert float to String for exact representation, then to BigDecimal
+        BigDecimal bd = new BigDecimal(Float.toString(value));
+
+        // Set the scale (decimal places) and the rounding mode
+        bd = bd.setScale(decimalPlaces, RoundingMode.HALF_UP);
+
+        // Get the rounded result back as a float (or use the BigDecimal object)
+        return bd.floatValue();
+    }
 
 }

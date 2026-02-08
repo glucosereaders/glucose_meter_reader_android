@@ -7,7 +7,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:orientation="vertical"
     android:gravity="center"
-    android:background="#FFFFFF"
     tools:context=".MainActivity">
 
     <!-- ImageView for the icon -->
@@ -21,17 +20,16 @@
         android:src="@drawable/fmri2"
         />
 
-    <!-- Button -->
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/start_button"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/start"
         android:textSize="24sp"
         android:textAllCaps="false"
-        android:layout_marginTop="16dp"
-/>
-<!--        android:elevation="4dp"  -->
+        app:backgroundTint="@color/teal_700"
+        app:cornerRadius="20dp" />
+
 
 
 </LinearLayout>

@@ -1,13 +1,23 @@
 <resources>
     <string name="app_name">BLEGlucoseMeterReader</string>
     <string name="app_title">Bluetooth LE Glucose Meter Reader</string>
-    <string name="scan_devices">Scan for devices</string>
+    <string name="scan_devices">Connect to device</string>
     <string name="read_stored_measurements">Read stored measurements</string>
     <string name="scanning">Scanning</string>
     <string name="start">Start</string>
     <string name="connect">Connect</string>
     <string name="existing_measurements">Existing measurements</string>
     <string name="startup_image">Startup image</string>
-    <string name="read_device">Read device</string>
+    <string name="read_status">Status:</string>
     <string name="scan">Scan</string>
+    <string name="view_values">View</string>
+    <string name="device_name">Device:</string>
+    <string name="store_values">Store</string>
+    <string name="select_device">Select device</string>
+    <string name="read">Read</string>
+    <string name="dialog_message">This is a message</string>
+    <string name="dialog_title">This is a title</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="whatever">Whatever</string>
 </resources>

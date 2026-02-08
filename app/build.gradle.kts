@@ -40,6 +40,9 @@ dependencies {
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
     implementation(libs.gson)
+    implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
+    implementation(libs.androidx.lifecycle)
+    implementation(libs.androidx.lifecycle.common.java8)
 }
 
 tasks {
