@@ -1,7 +1,9 @@
 package whatever.glucose_bt_ble;
 
+import android.bluetooth.BluetoothDevice;
 import android.os.Bundle;
 import android.util.Log;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -27,7 +29,6 @@ public class ViewAllRecordsActivity extends FragmentActivity {
         Log.d("ViewAllRecordsActivity", "onCreate called");
 
         setContentView(R.layout.view_all_records);
-
 
         TabLayout tabLayout = findViewById(R.id.tab_layout);
         ViewPager2 viewPager = findViewById(R.id.view_pager);
@@ -58,6 +59,11 @@ public class ViewAllRecordsActivity extends FragmentActivity {
         super.onResume();
 
         Log.d("ViewAllRecordsActivity", "onResume called");
+
+        String deviceName = getIntent().getStringExtra("selected_device_name");
+
+        TextView deviceNameTextView = findViewById(R.id.selected_device_name);
+        deviceNameTextView.setText(deviceName);
 
         model.setDeviceRecords(GlucoseMeterReaderApp.allRecords);
 

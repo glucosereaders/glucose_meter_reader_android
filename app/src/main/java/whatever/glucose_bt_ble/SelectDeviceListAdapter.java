@@ -38,12 +38,13 @@ public class SelectDeviceListAdapter extends RecyclerView.Adapter<SelectDeviceLi
         holder.readButton.setOnClickListener(v -> {
 
             String selectedDeviceAddress = deviceList.get(position).getAddress();
+            String selectedDeviceName = deviceList.get(position).getName();
 
             Context context = holder.itemView.getContext();
             readMeasurementsFromFile(context, selectedDeviceAddress);
 
             Intent intent = new Intent(context, ViewAllRecordsActivity.class);
-            intent.putExtra("selected_device", selectedDeviceAddress);
+            intent.putExtra("selected_device_name", selectedDeviceName);
             context.startActivity(intent);
         });
 

@@ -139,6 +139,7 @@ public class ReadDeviceActivity extends Activity implements ViewModelStoreOwner 
         Button viewButton = findViewById(R.id.view_button);
         viewButton.setOnClickListener(v -> {
             Intent intent = new Intent(ReadDeviceActivity.this, ViewAllRecordsActivity.class);
+            intent.putExtra("selected_device_name", device.getName());
             startActivity(intent);
         });
 
